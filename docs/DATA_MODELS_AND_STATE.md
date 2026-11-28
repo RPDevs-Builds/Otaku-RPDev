@@ -75,7 +75,7 @@ Managed by `_SEARCH_TYPES` in [`ui/database.py`](../plugin.video.otaku.rpdev/res
 ## 2. Read-Only Static, Synced & External Databases (`?mode=ro`)
 
 ### 2.1 `mappings.db` & `anime_metadata.db` (`RPDevs-Builds/Otaku-Mapping-DB` v2.8)
-Synced daily while idle (and on-demand via `sync_mappings`) by [`otaku_service/sync.py`](../service.otaku.rpdev/resources/lib/otaku_service/sync.py) from the [`RPDevs-Builds/Otaku-Mapping-DB`](https://github.com/RPDevs-Builds/Otaku-Mapping-DB) v2.8 release pipeline (`anime_mappings.db.xz`, `anime_metadata.db.xz`, and `manifest.json` SHA-256 verification + `PRAGMA quick_check` + atomic `os.replace()` with `.bak` rollback), falling back to the bundled [`resources/data/mappings.db`](../plugin.video.otaku.rpdev/resources/data/mappings.db).
+Synced daily while idle (and on-demand via `sync_mappings`) by [`otaku_service/sync.py`](../service.otaku.rpdev/resources/lib/otaku_service/sync.py) from the [`RPDevs-Builds/Otaku-Mapping-DB`](https://github.com/RPDevs-Builds/Otaku-Mapping-DB) v2.8 release pipeline (`anime_mappings.db.xz`, `anime_metadata.db.xz`, and `manifest.json` SHA-256 verification + `PRAGMA quick_check` + atomic `os.replace()` with `.bak` rollback), falling back to the bundled `plugin.video.otaku.rpdev/resources/data/mappings.db` (or `special://profile/addon_data/plugin.video.otaku.rpdev/mappings.db`).
 
 - **`mappings.db` Tables (`?mode=ro`)**:
   - `anime` — Primary cross-provider ID, title, format, year, season/part, and dub-status index (`mal_id`, `anilist_id`, `kitsu_id`, `simkl_id`, `anidb_id`, `thetvdb_id`, `themoviedb_id`, `imdb_id`, `thetvdb_season`, `thetvdb_part`, `mal_dub_id`, etc.).
