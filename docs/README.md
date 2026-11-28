@@ -1,6 +1,6 @@
 # Otaku-RPDev Documentation & Agentic Knowledge Hub
 
-Central index of user guides, architecture specifications, schema/route/algorithm references, testing standards, automation specs, and project skills across `plugin.video.otaku.rpdev`, `context.otaku.rpdev`, and `service.subtitles.otaku.rpdev`.
+Central index of user guides, architecture specifications, schema/route/algorithm references, testing standards, automation specs, and project skills across the **quad-addon** suite (`plugin.video.otaku.rpdev v6.9.7`, `service.otaku.rpdev v1.2.1`, `service.subtitles.otaku.rpdev v1.1.1`, and `context.otaku.rpdev v1.0.50`).
 
 ---
 
@@ -9,12 +9,12 @@ Central index of user guides, architecture specifications, schema/route/algorith
 | When You Are Working On... | Read This First |
 |---|---|
 | **Engineering rules, Kodi 21/22 C++ invariants, or release policy** | [AGENTS.md](../AGENTS.md) |
-| **Feature capabilities across all 3 add-ons or brainstorming** | [FEATURES.md](FEATURES.md) |
-| **Cross-addon IPC (`Window(10000)`), skin widgets, TMDb Helper, Trakt, or external APIs** | [INTEGRATIONS.md](INTEGRATIONS.md) |
-| **SQLite schemas (`malSync.db`, `cache.db`, `mappings.db`, `anime_metadata.db`), properties, or `source` dicts** | [DATA_MODELS_AND_STATE.md](DATA_MODELS_AND_STATE.md) |
-| **Adding/debugging `@Route` URLs, `context.otaku.rpdev` actions, or `1080i` `WindowXML` dialogs** | [ROUTING_AND_UI_MAP.md](ROUTING_AND_UI_MAP.md) |
-| **Title scoring, 4-tier `sortSources`, Zero-Wait failover, subtitle sync math, or `[CANON]`/`[FILLER]` skip logic** | [ALGORITHMS_AND_LOGIC.md](ALGORITHMS_AND_LOGIC.md) |
-| **Torrent/hoster/embed scrapers (`pages/*.py`), extractors, FlareSolverr/WAF, or debrid providers** | [SCRAPERS_AND_EXTRACTORS.md](SCRAPERS_AND_EXTRACTORS.md) |
+| **Feature capabilities across all 4 add-ons or brainstorming** | [FEATURES.md](FEATURES.md) |
+| **Cross-addon IPC (`Window(10000)`), settings split, skin widgets, TMDb Helper, Trakt, or external APIs** | [INTEGRATIONS.md](INTEGRATIONS.md) |
+| **SQLite schemas (`malSync.db`, `cache.db`, `search.db`, `mappings.db`, `anime_metadata.db`, `info.db`, RO `MyVideos*.db`), properties, or `source` dicts** | [DATA_MODELS_AND_STATE.md](DATA_MODELS_AND_STATE.md) |
+| **Adding/debugging `@Route` URLs, `context.otaku.rpdev` 18 actions, `service.subtitles.otaku.rpdev`, or 42 `1080i` `WindowXML` dialogs** | [ROUTING_AND_UI_MAP.md](ROUTING_AND_UI_MAP.md) |
+| **Title scoring, 4-tier `sortSources` (Series Profile precedence & release groups), Zero-Wait failover, subtitle timing math, or `[CANON]`/`[FILLER]` skip logic** | [ALGORITHMS_AND_LOGIC.md](ALGORITHMS_AND_LOGIC.md) |
+| **Torrent/hoster/embed scrapers (`pages/*.py`), extractors, FlareSolverr/WAF, `ConnectivityGate`, or 7 debrid/usenet providers** | [SCRAPERS_AND_EXTRACTORS.md](SCRAPERS_AND_EXTRACTORS.md) |
 | **Writing/expanding unit, integration, lint, or E2E tests and checking coverage gaps** | [TESTS.md](TESTS.md) & [TESTING.md](TESTING.md) |
 | **Auditing live ONN `10.13.0.16` production logs or checking open/resolved concerns** | [CONCERNS.md](CONCERNS.md) |
 
@@ -25,35 +25,36 @@ Central index of user guides, architecture specifications, schema/route/algorith
 ### Core Architecture & Deep-Dive Engineering References
 | Document | Audience | Purpose |
 |---|---|---|
-| [AGENTS.md](../AGENTS.md) | LLM Agents & Devs | Authoritative engineering invariants (mechanically kept `< 22 KB` for untruncated loading). |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Developers & LLMs | High-level system architecture, module hierarchy, scraping/playback overview, and SQLite split. |
-| [DATA_MODELS_AND_STATE.md](DATA_MODELS_AND_STATE.md) | Developers & LLMs | Exact SQLite table schemas (`malSync.db`, `cache.db`, `search.db`, `mappings.db`, `anime_metadata.db`), `Window(10000)` property contracts, and internal dictionary/JSON schemas. |
-| [ROUTING_AND_UI_MAP.md](ROUTING_AND_UI_MAP.md) | Developers & LLMs | Complete `@Route` / `@multi_route` endpoint registry, `context.otaku.rpdev` 18-action dispatch table, and all 41 `1080i` `WindowXML` templates with Control IDs and property bindings. |
-| [ALGORITHMS_AND_LOGIC.md](ALGORITHMS_AND_LOGIC.md) | Developers & LLMs | Mathematical scoring formulas (`score_title_candidate`, 4-tier relevance gate), Zero-Wait & 4-reason failover state machine, subtitle scoring & `1.03` PAL rescaling math, and 4-tag `[CANON]`/`[MIXED]`/`[FILLER]`/`[RECAP]` skip matrix. |
-| [SCRAPERS_AND_EXTRACTORS.md](SCRAPERS_AND_EXTRACTORS.md) | Developers & LLMs | Per-provider scraper playbook (17 `pages/*.py` modules), domain-agnostic embed extractors, Cloudflare WAF fast-fail / FlareSolverr bypass, and 8 debrid resolver contracts. |
+| [AGENTS.md](../AGENTS.md) | LLM Agents & Devs | Authoritative engineering invariants (mechanically kept `< 19.5 KB` soft / `< 22 KB` hard cap for untruncated loading). |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Developers & LLMs | Quad-addon system architecture (`v6.9.7`), `otaku_service` shared leaf modules, scraping/playback/subtitle pipelines, and SQLite split (`SCHEMA_VERSION = '1.0.17'`). |
+| [DATA_MODELS_AND_STATE.md](DATA_MODELS_AND_STATE.md) | Developers & LLMs | Exact SQLite schemas (`malSync.db` + `v_watchlist_items`, `cache.db` + `debrid_cache`, 8-table `search.db`, RO `mappings.db`, `anime_metadata.db`, `info.db`, `MyVideos*.db`), `Window(10000)` property contracts, and dict/JSON schemas. |
+| [ROUTING_AND_UI_MAP.md](ROUTING_AND_UI_MAP.md) | Developers & LLMs | Complete `@Route` / `@multi_route` endpoint registry (including `deeplink/*`, `open_service_settings`, `open_subtitle_service_settings`), `context.otaku.rpdev` 18-action table, `service.subtitles.otaku.rpdev` entrypoints, and all 42 `1080i` `WindowXML` templates with Control IDs. |
+| [ALGORITHMS_AND_LOGIC.md](ALGORITHMS_AND_LOGIC.md) | Developers & LLMs | Mathematical scoring formulas (`score_title_candidate`, Tier 0–3 relevance gate, Series Profile precedence & release-group tie-breaks), Zero-Wait & 4-reason failover (`<85%` EOF, 30s stall, `_safe_seek_time`), subtitle scoring + `23.976/fps` PAL & chapter-aligned sync math, and `[CANON]`/`[MIXED]`/`[FILLER]`/`[RECAP]` skip + `_ensure_otaku_playlist()` replacement. |
+| [SCRAPERS_AND_EXTRACTORS.md](SCRAPERS_AND_EXTRACTORS.md) | Developers & LLMs | Per-provider scraper playbook (17 `pages/*.py` modules, AnimePahe `900s` mirror + `translate.goog` + FlareSolverr), 16 `embed_extractor.py` hosts, `ConnectivityGate` / `AdaptiveCircuitBreaker`, and 7 debrid/usenet providers (`NF-17` quota guard + lazy probe). |
 
 ### Features, Integrations & User Guides
 | Document | Audience | Purpose |
 |---|---|---|
-| [README.md](../README.md) | Everyone | Project overview, installation, release highlights, and quickstart. |
-| [FEATURES.md](FEATURES.md) | Everyone & LLMs | Complete feature catalog across `plugin.video.otaku.rpdev`, `service.subtitles.otaku.rpdev`, and `context.otaku.rpdev` with routes, UI, and extension seams. |
-| [INTEGRATIONS.md](INTEGRATIONS.md) | Developers & LLMs | Tri-addon IPC contracts, Kodi skin/widget refresh & overlay themes, TMDb Helper & Trakt bridges, `Otaku-Mapping-DB` dual-DB sync, and external API contracts. |
-| [CONFIGURATION_GUIDE.md](CONFIGURATION_GUIDE.md) | End Users | Hardware presets, all 12 settings categories, tuning danger zones, and troubleshooting. |
+| [README.md](../README.md) | Everyone | Project overview, CDN installation (`repository.rpdevs-1.0.4.zip`), quad-addon showcase, release highlights (`v5.4.0–v6.9.7`), and quickstart. |
+| [FEATURES.md](FEATURES.md) | Everyone & LLMs | Complete feature catalog across `plugin.video.otaku.rpdev`, `service.otaku.rpdev`, `service.subtitles.otaku.rpdev`, and `context.otaku.rpdev` with routes, UI, and extension seams. |
+| [INTEGRATIONS.md](INTEGRATIONS.md) | Developers & LLMs | Quad-addon IPC & 3-way settings epoch contracts, Kodi skin/widget refresh & Skin Shortcuts modal protection, TMDb Helper & Trakt bridges, `Otaku-Mapping-DB v2.8` dual-DB sync, and external API contracts. |
+| [CONFIGURATION_GUIDE.md](CONFIGURATION_GUIDE.md) | End Users | Hardware presets (incl. 3 GB+ auto-scaled memory watermarks), all 15 settings categories across 3 add-ons (`10 + 3 + 2` / `521` settings), tuning danger zones, and troubleshooting. |
+| [CHANGEREPORT.md](../CHANGEREPORT.md) | Maintainers & Reviewers | Historical `v5.3.4 → v6.0.0` architectural evolution report plus `v6.0.0 → v6.9.7` quad-addon, subtitle, and hardening addenda. |
 
 ### Testing, QA, Telemetry & Roadmap
 | Document | Audience | Purpose |
 |---|---|---|
-| [TESTING.md](TESTING.md) | Developers & LLMs | 6-silo testing architecture, dual Kodi 21/22 mock harness, anti-placeholder quality standards, and UI/Settings behavioral testing guide. |
-| [TESTS.md](TESTS.md) | Everyone & LLMs | Complete test suite inventory (1,232 `test_*` defs), per-addon breakdown, live function coverage snapshot (`68.59%`), and P1–P3 expansion roadmap. |
-| [AUTOMATION.md](AUTOMATION.md) | DevOps & LLMs | Unified `scripts/verify_all.py --json` gate, CI/Release parity, AST/quality/doc drift linters, and LLM agent workflow integration. |
-| [CONCERNS.md](CONCERNS.md) | Maintainers & LLMs | Incremental live ONN 4K Pro (`10.13.0.16`, Kodi 22) device log review cursor (`309114`), open watch items, and `R-01`–`R-58` resolved ledger. |
-| [PLANS.md](PLANS.md) | Maintainers & LLMs | Architecture roadmap & release milestone ledger (`v6.3.0` → `v6.4.11` delivered milestones + `v6.5.0+` strategic backlog). |
-| [teamwork/README.md](teamwork/README.md) | Multi-Agent `/teamwork` | Swarm operating manual, role charters, [SPRINT_BOARD.md](teamwork/SPRINT_BOARD.md), [REVIEW_PROCESS.md](teamwork/REVIEW_PROCESS.md), [TESTING_PROCESS.md](teamwork/TESTING_PROCESS.md), and [v6.3.0 Sprint Archive](teamwork/sprints/v6.3.0/SPRINT_CHARTER.md). |
+| [TESTING.md](TESTING.md) | Developers & LLMs | 6-silo testing architecture (`pytest` default runner), dual Kodi 21/22 mock harness, anti-placeholder quality standards, and 521-setting behavioral testing guide. |
+| [TESTS.md](TESTS.md) | Everyone & LLMs | Complete test suite inventory (`1,376` `test_*` AST defs / `1,303` pytest + `140` E2E), quad-addon breakdown (`157/157` files), live function coverage snapshot (`76.91%`), and P1–P3 expansion roadmap. |
+| [AUTOMATION.md](AUTOMATION.md) | DevOps & LLMs | Unified `scripts/verify_all.py --fail-below 65 --json` gate, 4-ZIP CI/Release parity + staged `oxipng`, AST/quality/doc drift linters, and LLM agent workflow integration. |
+| [CONCERNS.md](CONCERNS.md) | Maintainers & LLMs | Incremental live ONN 4K Pro (`10.13.0.16`, Kodi 22) device log review cursor (`309114`), open watch items (`C-37` 3 GB+ scaling), and `R-01`–`R-67` resolved ledger. |
+| [PLANS.md](PLANS.md) | Maintainers & LLMs | Architecture roadmap & release milestone ledger (`v6.3.0` → `v6.9.7` delivered milestones + open strategic backlog). |
+| [teamwork/README.md](teamwork/README.md) | Multi-Agent `/teamwork` | Quad-addon swarm operating manual, role charters, [SPRINT_BOARD.md](teamwork/SPRINT_BOARD.md), [REVIEW_PROCESS.md](teamwork/REVIEW_PROCESS.md), [TESTING_PROCESS.md](teamwork/TESTING_PROCESS.md), and [v6.3.0 Sprint Archive](teamwork/sprints/v6.3.0/SPRINT_CHARTER.md). |
 
 ---
 
 ## 3. Project-Local Agent Skills (`.agents/skills/`)
-- [otaku-testing-and-qa](../.agents/skills/otaku-testing-and-qa/SKILL.md): Authoring, refactoring, and triaging high-signal offline tests across all 6 silos, anti-placeholder guardrails, strict Kodi 22 UI/settings verification, negative-path quotas, and `scripts/verify_all.py --json` LLM triage.
-- [otaku-onn-log-review](../.agents/skills/otaku-onn-log-review/SKILL.md): Strictly read-only ONN log auditing (`scripts/audit_onn_logs.py --concerns docs/CONCERNS.md`), `C-11` vs `C-14` vs `CR-01` taxonomy, two-stage graduation (`FIXED_VERIFIED_LOCAL_E2E` -> `PRODUCTION_CONFIRMED`), and local headless Kodi 21/22 verification.
-- [otaku-release-and-verification](../.agents/skills/otaku-release-and-verification/SKILL.md): Tri-addon lockstep pre-flight verification (`--fail-below 65`, `e2e_v630_suite.py`), dry-run ZIP audit, and automated tag-to-CDN publishing via `scripts/release_addon.py`.
-- [otaku-teamwork-and-audit](../.agents/skills/otaku-teamwork-and-audit/SKILL.md): End-to-end `/plan` -> `/teamwork` (with in-session quota fallback) -> Adversarial Claim-to-Code Closure -> `/learn` self-improvement cycle.
+- [otaku-testing-and-qa](../.agents/skills/otaku-testing-and-qa/SKILL.md): Authoring, refactoring, and triaging high-signal offline tests across all 6 silos (`pytest` markers), anti-placeholder guardrails, strict Kodi 22 UI/521-setting verification, negative-path quotas, and `scripts/verify_all.py --json` LLM triage.
+- [otaku-onn-log-review](../.agents/skills/otaku-onn-log-review/SKILL.md): Strictly read-only ONN log auditing (`scripts/audit_onn_logs.py --concerns docs/CONCERNS.md`), `C-06`/`C-11`/`C-14`/`C-34`–`C-38` taxonomy, two-stage graduation (`FIXED_VERIFIED_LOCAL_E2E` -> `PRODUCTION_CONFIRMED`), and local headless 4-addon Kodi 21/22 verification.
+- [otaku-release-and-verification](../.agents/skills/otaku-release-and-verification/SKILL.md): Quad-addon lockstep pre-flight verification (`--fail-below 65`, `e2e_v630_suite.py`), 4-ZIP dry-run audit + staged `oxipng`, and automated tag-to-CDN publishing via `scripts/release_addon.py`.
+- [otaku-teamwork-and-audit](../.agents/skills/otaku-teamwork-and-audit/SKILL.md): End-to-end `/plan` -> `/teamwork` (with in-session quota fallback) -> Adversarial Claim-to-Code Closure -> `/learn` self-improvement cycle across all 4 add-ons.

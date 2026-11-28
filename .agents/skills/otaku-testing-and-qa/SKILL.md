@@ -2,38 +2,47 @@
 name: otaku-testing-and-qa
 description: >-
   Authoring, refactoring, and triaging high-signal offline tests across all 6
-  Otaku-RPDev testing silos (lint, unit, integration, e2e_v630, dual Kodi 21/22
-  UI/settings behavior, coverage, qa_fast.py, and verify_all.py --fail-below 65).
-  Use when adding tests, fixing test failures or warnings, auditing coverage,
-  or updating tests/lint/ guardrails.
+  Otaku-RPDev quad-addon testing silos using the default pytest runner,
+  pyproject.toml markers (lint, unit, integration, e2e, property, benchmark),
+  quad-addon split suites (test_service_addon_split.py, test_subtitle_settings_split.py),
+  dual Kodi 21/22 UI/settings behavior, coverage, qa_fast.py, and
+  verify_all.py --fail-below 65.
 ---
 
 # Otaku-RPDev Testing & QA Runbook
 
 Run all commands from `/mnt/sharedroot/projects/RPDevs-Builds/Otaku-RPDev`. Never detour scratch files to `/tmp/` when a project scratch directory is available, and never touch `10.13.0.16` during testing.
 
-## 1. Fast Loop, E2E Suite & Unified Verification Gate
-1. **Fast Incremental Developer QA (`scripts/qa_fast.py`)**:
+## 1. Default `pytest` Runner, `pyproject.toml` Markers, Fast Loop & Unified Gate
+1. **Default `pytest` Runner & `pyproject.toml` Markers**:
+   - `scripts/verify_all.py` defaults to `--runner pytest` (with `--runner unittest` fallback), configured by `pyproject.toml` (`minversion = "7.4"`, `addopts = "-ra --strict-markers --strict-config"`, strict `resources.*` `DeprecationWarning`/`ResourceWarning` errors).
+   - Registered markers in `pyproject.toml`: **`lint`**, **`unit`**, **`integration`**, **`e2e`**, **`property`**, and **`benchmark`** (run subsets via `python3 -m pytest -m lint` or `python3 -m pytest -m "unit and not benchmark"`).
+   - Verified `v6.9.7` baseline: **`1,303` pytest main tests** (`1,217` `unittest discover` / `1,376` AST defs) + **`140` E2E tests** via `scripts/e2e_v630_suite.py`; **`76.91%`** live function coverage (**`100%`** module coverage across `157` source files) against the `--fail-below 65` gate.
+2. **Fast Incremental Developer QA (`scripts/qa_fast.py`)**:
    ```bash
    python3 scripts/qa_fast.py --tests tests/unit/<target_test>.py
    ```
-2. **Full Opaque-Box `v6.3.0` E2E Suite (`scripts/e2e_v630_suite.py`)**:
+3. **Full Opaque-Box E2E Suite (`scripts/e2e_v630_suite.py`)**:
    ```bash
    python3 scripts/e2e_v630_suite.py
    ```
-   (Executes `suite_sp.py`, `suite_cr.py`, and `suite_nf.py` — every `test_*` method in `tests/e2e_v630/suite_*.py` must contain at least one `self.assert*` call directly in its AST body.)
-3. **Unified Multi-Silo Gate (`--fail-below 65`) with JSON Triage**:
+   (Executes `suite_sp.py`, `suite_cr.py`, and `suite_nf.py` — `140` tests; every `test_*` method in `tests/e2e_v630/suite_*.py` must contain at least one `self.assert*` call directly in its AST body.)
+4. **Unified Multi-Silo Gate (`--fail-below 65`) with Targeted Triage**:
    ```bash
    python3 scripts/verify_all.py --fail-below 65 --verbose
    ```
-   On failure, re-run only the failing module with strict project warnings:
+   On failure, re-run only the failing module with strict project warnings via `pytest` (or `-m unittest`):
    ```bash
    python3 -W default -W error::DeprecationWarning:resources -W error::ResourceWarning:resources \
-     -m unittest tests/unit/<target_test>.py -v
+     -m pytest tests/unit/<target_test>.py -v
    ```
 
-## 2. Actionable Test Quality & Negative-Path Quota (2:1 Minimum)
+## 2. Actionable Test Quality, Quad-Addon Split Suites & Negative-Path Quota (2:1 Minimum)
 - **Zero false positives (`tests/lint/test_suite_quality.py`)**: Never write zero-assertion tests, tautologies (`assertTrue(True)`, `assertEqual(x, x)`), broad `except Exception: pass` inside `test_*`, `module_from_spec()` without `exec_module()`, or `assertIsNotNone`-only import checks.
+- **Quad-Addon Split & Settings Contract Suites**:
+  - `tests/unit/test_service_addon_split.py`: Guards `service.otaku.rpdev` self-contained `otaku_service/migration.py` (zero plugin imports), `SERVICE_SETTING_SPECS` vs `service.otaku.rpdev/resources/settings.xml` type parity, plain-text disk readiness check before `sys.path` mutation, resilient `_SettingsProxy` fallback, bidirectional `otaku.service_settings_epoch` invalidation, and dual-profile backup/reset.
+  - `tests/unit/test_subtitle_settings_split.py`: Guards `service.subtitles.otaku.rpdev` `v1.1.0+` on-disk schema readiness, pre-prune raw-XML migration, 3-way `control._settings_target` routing across all `521` settings (`431` plugin + `61` service + `29` subtitle) under `KodiProfile('22', strict_settings=True)`, `otaku.subtitle_settings_epoch` cache invalidation, and tri-profile `settings_manager` backup/reset.
+  - `tests/lint/test_ast_integrity.py`: Enforces `test_zero_circular_addon_dependencies` (acyclic 4-addon manifest graph) and `test_otaku_service_leaf_modules_zero_plugin_imports` (zero `resources.*` imports across all 6 `otaku_service` leaf modules).
 - **2:1 Negative/Edge-to-Happy Quota for New Features (`NF-*`)**: For every happy-path test, include at least two negative/edge-case tests:
   - **Scrobble Queue Backoff (`NF-01`)**: Test `Retry-After` parsing/clamping, attempt increment on failed replay, and pruning after 5 attempts.
   - **Widget & Non-Otaku Item Safety (`NF-02`)**: Test `InfoTagVideo.getUniqueIDs()` (`mal`/`mal_id`) fallback AND empty/non-Otaku `videodb://` items returning `[]`.
@@ -47,6 +56,6 @@ Run all commands from `/mnt/sharedroot/projects/RPDevs-Builds/Otaku-RPDev`. Neve
 ## 3. References
 - Architecture & 6-silo specification: [docs/TESTING.md](../../../docs/TESTING.md)
 - Complete test inventory & expansion roadmap: [docs/TESTS.md](../../../docs/TESTS.md)
-- Complete tri-addon feature catalog & integrations: [docs/FEATURES.md](../../../docs/FEATURES.md) & [docs/INTEGRATIONS.md](../../../docs/INTEGRATIONS.md)
+- Complete quad-addon feature catalog & integrations: [docs/FEATURES.md](../../../docs/FEATURES.md) & [docs/INTEGRATIONS.md](../../../docs/INTEGRATIONS.md)
 - Unified gate JSON schema & CI/Release parity: [docs/AUTOMATION.md](../../../docs/AUTOMATION.md)
 - Multi-agent 4-tier QA workflow: [docs/teamwork/TESTING_PROCESS.md](../../../docs/teamwork/TESTING_PROCESS.md)

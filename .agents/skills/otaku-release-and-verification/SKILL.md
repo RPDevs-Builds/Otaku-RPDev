@@ -1,13 +1,14 @@
 ---
 name: otaku-release-and-verification
 description: >-
-  Tri-addon lockstep pre-flight gate and automated GitHub Actions release pipeline
-  for Otaku-RPDev (plugin.video.otaku.rpdev, context.otaku.rpdev, and
-  service.subtitles.otaku.rpdev) via verify_all.py --fail-below 65,
-  e2e_v630_suite.py, dry-run ZIP audit, and scripts/release_addon.py.
+  Quad-addon lockstep pre-flight gate and automated GitHub Actions release pipeline
+  for Otaku-RPDev (plugin.video.otaku.rpdev, service.otaku.rpdev,
+  service.subtitles.otaku.rpdev, and context.otaku.rpdev) via
+  verify_all.py --fail-below 65 (--runner pytest default), e2e_v630_suite.py,
+  staged oxipng PNG optimization, 4-ZIP dry-run audit, and scripts/release_addon.py.
 ---
 
-# Otaku-RPDev Tri-Addon Verification & Release Runbook
+# Otaku-RPDev Quad-Addon Verification & Release Runbook
 
 Run all commands from `/mnt/sharedroot/projects/RPDevs-Builds/Otaku-RPDev`.
 
@@ -22,7 +23,7 @@ When changes are tested and the user asks to release/push a new version, dispatc
      --title "<Short Banner Title <=32 chars>" \
      -m "- Bullet 1;- Bullet 2"
    ```
-   Step 2 runs `verify_all.py --fail-below 65` (single-pass PEP 669 `unittest+cov` on Python 3.12+) and `e2e_v630_suite.py` **concurrently** (~72s local gate), auto-rolls back `addon.xml`/`news.txt`/`changelog.txt` if pre-flight fails, pushes `main` + `vX.Y.Z`, watches GitHub Actions (`release.yml` ~1.5–2m), and verifies GitHub Release + live CDN `https://kodi.repo.iamrp.dev/`.
+   Step 1 validates lockstep `<import>` parity across all **4 `addon.xml` manifests** (`plugin.video.otaku.rpdev`, `service.otaku.rpdev`, `service.subtitles.otaku.rpdev`, `context.otaku.rpdev`). Step 2 runs `verify_all.py --fail-below 65` (default `--runner pytest`, single-pass PEP 669 `unittest+cov` on Python 3.12+) and `e2e_v630_suite.py` (`140` E2E tests) **concurrently**, auto-rolls back `addon.xml`/`news.txt`/`changelog.txt` if pre-flight fails, pushes `main` + `vX.Y.Z`, watches GitHub Actions (`release.yml`), and verifies GitHub Release (**4 ZIPs** + checksums) + live CDN `https://kodi.repo.iamrp.dev/`.
 
 ## 1. Unified Pre-Flight Gates (CI / Release Parity)
 Both `.github/workflows/ci.yml` and `.github/workflows/release.yml` execute `verify_all.py` and `e2e_v630_suite.py` in parallel (`--fail-below 65 --verbose` on Python 3.12+, `--skip-coverage --verbose` on Python 3.11 to avoid slow `sys.settrace` duplication):
@@ -31,14 +32,19 @@ python3 scripts/verify_all.py --fail-below 65 --verbose
 python3 scripts/e2e_v630_suite.py
 python3 scripts/test_kodi_installs.py --versions 21 22 --mode hermetic
 ```
-- Silos executed by `verify_all.py`: `ruff` (`E9,F63,F7,F82,F811,F405,F541`), `compileall`, and combined single-pass `unittest+cov` on Python 3.12+ (enforcing strict `resources.*` warnings-as-errors, 100% module coverage, and `>= 65%` function coverage in ~70s instead of running all 1,076 tests twice).
+- Silos executed by `verify_all.py`: `ruff` (`E9,F63,F7,F82,F811,F405,F541`) and `compileall` across all **6 target directories** (`plugin.video.otaku.rpdev`, `context.otaku.rpdev`, `service.subtitles.otaku.rpdev`, `service.otaku.rpdev`, `tests`, `scripts`), plus combined single-pass PEP 669 `unittest+cov` on Python 3.12+ using `--runner pytest` by default (`--runner unittest` fallback) covering **`1,303` pytest main tests** (`1,217` `unittest discover` / `1,376` AST defs) + **`140` E2E tests** via `scripts/e2e_v630_suite.py` (strict `resources.*` warnings-as-errors, `100%` module coverage across `157` source files, and `>= 65%` function coverage — live `v6.9.7` baseline `76.91%`).
 - Quick incremental check while editing: `python3 scripts/qa_fast.py`.
 
-## 2. Tri-Addon Packaging & Dry-Run ZIP Audit
+## 2. Quad-Addon Packaging, Staged `oxipng` Optimization & Dry-Run ZIP Audit
 Before tagging a release:
-1. Verify all 3 `addon.xml` manifests form an acyclic DAG (`context.otaku.rpdev` and `service.subtitles.otaku.rpdev` depend only on `xbmc.python`).
-2. Confirm dry-run release ZIPs for all 3 add-ons exclude `tests/`, `docs/`, `teamwork/`, `__pycache__/`, and `scratch/`, and have `0` case-insensitive filename collisions across studio logos and assets (`CR-01` / `CR-04`).
-3. Ensure `news.txt` horizontal `=`/`-` dividers stay `<= 32` characters (multi-line release banners in `update_news_txt()` demote cleanly to 32-char `---` dividers).
+1. Verify all **4 `addon.xml` manifests** (`plugin.video.otaku.rpdev v6.9.7`, `service.otaku.rpdev v1.2.1`, `service.subtitles.otaku.rpdev v1.1.1`, `context.otaku.rpdev v1.0.50`) form an acyclic DAG (`context.otaku.rpdev` and `service.subtitles.otaku.rpdev` import only `xbmc.python`; `service.otaku.rpdev` imports only `xbmc.python` + standard Kodi script modules with zero intra-Otaku dependencies and zero plugin imports across `otaku_service` leaf modules), and confirm `plugin.video.otaku.rpdev/addon.xml` lockstep `<import>` versions match all 3 companion manifests and `changelog.txt` headers.
+2. **Staged PNG Optimization (`release.yml`)**: Prior to ZIP assembly, `.github/workflows/release.yml` copies all 4 add-ons into `dist/stage/` and executes lossless `oxipng -o 4 --strip safe` optimization via:
+   ```bash
+   python3 scripts/optimize_addon_assets.py --apply --target-dir dist/stage
+   ```
+   (Run `python3 scripts/optimize_addon_assets.py` without `--apply` locally for read-only PNG byte/theme auditing without mutating tracked git assets.)
+3. Confirm dry-run release ZIPs for all **4 add-ons** exclude `tests/`, `docs/`, `teamwork/`, `__pycache__/`, and `scratch/` (plus `scripts/` in `context.otaku.rpdev`), and have `0` case-insensitive filename collisions across studio logos and assets (`CR-01` / `CR-04`).
+4. Ensure `news.txt` horizontal `=`/`-` dividers stay `<= 32` characters (multi-line release banners in `update_news_txt()` demote cleanly to 32-char `---` dividers).
 
 ## 3. Automated Tag-Based Release (`scripts/release_addon.py`)
 Never push files directly to live Kodi hardware (`10.13.0.16`). Publish strictly via GitHub Actions tag releases (`v*`):
@@ -49,7 +55,7 @@ python3 scripts/release_addon.py \
   -m "- Bullet 1
 - Bullet 2"
 ```
-- Use `--dry-run` for metadata + pre-flight validation without committing or pushing, and `--verify-tag vX.Y.Z` to verify GitHub Release assets (`SHA256SUMS.txt`, `MD5SUMS.txt`, and all 3 add-on `.zip`s) plus HTTP 200 CDN availability on `https://kodi.repo.iamrp.dev/`.
+- Use `--dry-run` for metadata + pre-flight validation without committing or pushing, and `--verify-tag vX.Y.Z` to verify GitHub Release assets (`SHA256SUMS.txt`, `MD5SUMS.txt`, and all **4 add-on `.zip`s**: `plugin.video.otaku.rpdev`, `service.otaku.rpdev`, `service.subtitles.otaku.rpdev`, `context.otaku.rpdev`) plus HTTP 200 CDN availability on `https://kodi.repo.iamrp.dev/`.
 - If Step 2 pre-flight fails after Step 1 bumped metadata files, revert before re-running:
   ```bash
   git checkout -- \

@@ -1,10 +1,23 @@
-# Otaku-RPDev v6.3.0 Master Sprint Board (`docs/teamwork/SPRINT_BOARD.md`)
+# Otaku-RPDev Master Sprint Board (`docs/teamwork/SPRINT_BOARD.md`)
 
-Tracks all 16 work packages (`SP-01`–`SP-03`, `CR-01`–`CR-05`, `NF-01`–`NF-08`), parallel `E2E-Track`, and `QA-01` (plus live ONN Review #18 items `C-34`, `C-35`) across 4 execution waves (+ parallel `E2E_testing_track`).
+## Current Baseline Status (`v6.9.7` Quad-Addon Suite)
+
+| Dimension | Verified Baseline |
+|---|---|
+| **Quad-Addon Suite** | `plugin.video.otaku.rpdev v6.9.7` · `service.otaku.rpdev v1.2.1` · `service.subtitles.otaku.rpdev v1.1.1` · `context.otaku.rpdev v1.0.50` |
+| **Schema & Surface** | `SCHEMA_VERSION = '1.0.17'` · `521` settings (`431` plugin + `61` service + `29` subtitle) · `157` source files · `42` skin XMLs |
+| **Verification Gate** | `python3 scripts/verify_all.py --fail-below 65` (`--runner pytest` default across `6` `ruff`/`compileall` target directories) + `scripts/e2e_v630_suite.py` |
+| **Test & Coverage Ledger** | `1,303` pytest main tests (`1,217` `unittest discover` / `1,376` AST defs) + `140` E2E tests · `76.91%` live function coverage (`100%` module coverage) |
+| **Release Packaging** | `4` release ZIPs + staged `oxipng` lossless PNG optimization (`scripts/optimize_addon_assets.py --apply`) in `.github/workflows/release.yml` |
+| **Active Sprint** | None open — instantiate new sprint cycles from [templates/SPRINT_CYCLE_TEMPLATE.md](templates/SPRINT_CYCLE_TEMPLATE.md) |
 
 ---
 
-## Wave Summary & Status Ledger
+## Archived Completed Sprint: `v6.3.0` (All Waves DONE)
+
+> Historical record of the completed `v6.3.0` multi-agent sprint (16 work packages `SP-01`–`SP-03`, `CR-01`–`CR-05`, `NF-01`–`NF-08`, parallel `E2E-Track`, and `QA-01`, plus live ONN Review #18 items `C-34`, `C-35` across 4 waves).
+
+### Wave Summary & Status Ledger
 
 | ID | Wave | Category | Title | Owner | Target Files | Verification Gate | Status |
 |---|---|---|---|---|---|---|---|
@@ -12,7 +25,7 @@ Tracks all 16 work packages (`SP-01`–`SP-03`, `CR-01`–`CR-05`, `NF-01`–`NF
 | **SP-02** | Wave 1 (`M1`) | Diagnostics | Open Concerns Closure (`C-34` Zero-Wait `resolve_silent` pruning & `C-35` `wlf_auth` modal disposal/idle timeout) | `wave1-foundation` | `windows/resolver.py`, `ui/player.py`, `WatchlistIntegration.py`, `windows/wlf_auth.py`, `tests/unit/test_c34_c35_regressions.py` | `test_c34_c35_regressions.py`, `test_windowxml_event_dispatch.py` | **DONE** |
 | **SP-03** | Wave 1 (`M1`) | Tooling & QA | Read-Only ONN Log Auditor (`scripts/audit_onn_logs.py`), Fast QA Runner, `.pre-commit-config.yaml`, Wave-1 AST Guardrails & Repo Hygiene | `wave1-foundation` | `scripts/audit_onn_logs.py`, `scripts/verify_all.py`, `scripts/qa_fast.py`, `.pre-commit-config.yaml`, `tests/conftest.py`, `.gitignore`, `tests/lint/test_ast_integrity.py`, `tests/unit/test_audit_onn_logs.py` | `verify_all.py` (Gate 1 `--fail-below 60`) | **DONE** |
 | **CR-01** | Wave 2 (`M2`) | Asset Hygiene | Studio Case-Collision Deduplication (41 groups incl. `8-Bit`/`8-bit`/`8bit`) & `poster.png` (`<350 KB`)/`icon.png` (`<150 KB`) Optimization | `wave2-hardening` | `context.otaku.rpdev/resources/images/studios/{coloured,white}/*`, `*/poster.png`, `*/icon.png`, `tests/lint/test_ast_integrity.py` | `test_ast_integrity.py`, `suite_cr.py` | **DONE** |
-| **CR-02** | Wave 2 (`M2`) | SQLite Parity | `v6.2.x` SQLite WAL / Read-Only URI Parity Across All 3 Add-ons & E2E Harness | `wave2-hardening` | `ui/database.py`, `context.otaku.rpdev/default.py`, `scripts/test_kodi_installs.py` | `test_database_concurrency.py`, `suite_cr.py` | **DONE** |
+| **CR-02** | Wave 2 (`M2`) | SQLite Parity | `v6.2.x` SQLite WAL / Read-Only URI Parity Across All 3 Add-ons & E2E Harness | `wave2-hardening` | `ui/database.py`, `context.otaku.rpdev/default.py`, `scripts/test_kodi_installs.py` | `test_database_and_client.py`, `test_multipage_adversarial.py`, `suite_cr.py` | **DONE** |
 | **CR-03** | Wave 2 (`M2`) | Compliance | Tri-Addon Kodi 21/22 Compliance, Modal Disposal Sweep, `C-06` & Documentation Sync (`service.subtitles.otaku.rpdev`) | `wave2-hardening` | `AGENTS.md` (`<22 KB`), `CHANGEREPORT.md`, `docs/*.md`, `routes/tools.py`, `service.py` | `test_docs_and_customizations.py`, `suite_cr.py` | **DONE** |
 | **CR-04** | Wave 2 (`M2`) | CI / Release | Tri-Addon Packaging, `.github/workflows/{ci,release}.yml` (`--fail-below 65` target parity), Dry-Run ZIP & Kodi Manifest Validation | `wave2-hardening` | `.github/workflows/{ci,release}.yml`, `scripts/release_addon.py`, `scripts/test_kodi_installs.py` | `verify_all.py`, dry-run tri-addon ZIP build | **DONE** |
 | **CR-05** | Wave 2 (`M2`) | Transport & Abort | `v6.2.x` Abort-Safe `waitForAbort` Sweep (11 blocking sleeps) & `sanitize_log` Secret Key Expansion | `wave2-hardening` | `AnimeSchedule.py`, `endpoints/mal.py`, `indexers/{kitsu,anidb,otaku,jikanmoe}.py`, `ui/control.py` | `test_ast_integrity.py`, `suite_cr.py` | **DONE** |
@@ -29,7 +42,7 @@ Tracks all 16 work packages (`SP-01`–`SP-03`, `CR-01`–`CR-05`, `NF-01`–`NF
 
 ---
 
-## Wave & Gate Schedule
+### Archived `v6.3.0` Wave & Gate Schedule
 
 | Milestone | Wave | Scope | Exit Gate | Status |
 |---|---|---|---|---|

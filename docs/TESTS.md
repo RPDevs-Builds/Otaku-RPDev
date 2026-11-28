@@ -1,6 +1,6 @@
 # Otaku-RPDev Comprehensive Test Suite Inventory & Expansion Guide
 
-Complete audit and reference map of the **Otaku-RPDev** test suite (**1,232 `test_*` definitions** across `tests/lint/`, `tests/unit/`, `tests/integration/`, and `tests/e2e_v630/`), broken down by add-on and subsystem with live function-coverage data and an actionable expansion roadmap.
+Complete audit and reference map of the **Otaku-RPDev** test suite (**1,376 `test_*` AST definitions** across **118 `test_*.py` + 3 `suite_*.py` files** in `tests/lint/`, `tests/unit/`, `tests/integration/`, and `tests/e2e_v630/` — executing **`1,303` `pytest` / `1,217` `unittest` main tests + `140` `e2e_v630_suite.py` tests**), broken down across all **4 add-ons** (`157` source files, `2,395` functions / `1,673` public) with live function-coverage data (`76.91%` at `v6.9.7`) and an actionable expansion roadmap.
 
 > **Related Docs:** [TESTING.md](TESTING.md) (6-silo rules & how to write tests) · [AUTOMATION.md](AUTOMATION.md) (CI/CD & `verify_all.py`) · [FEATURES.md](FEATURES.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [AGENTS.md](../AGENTS.md)
 
@@ -10,44 +10,44 @@ Complete audit and reference map of the **Otaku-RPDev** test suite (**1,232 `tes
 
 | Gate / Runner | Command | Scope & What It Executes | Runtime / Threshold |
 |---|---|---|---|
-| **Fast QA Gate** | `python3 scripts/qa_fast.py` (or `pytest -m lint`) | Ruff (`E9,F63,F7,F82,F811,F405,F541`), `compileall`, `tests/lint/` (`46` tests) | ~22s; zero warnings/errors |
-| **Unified Full Gate** | `python3 scripts/verify_all.py --fail-below 65` | Ruff, `compileall`, all `tests/lint/` + `tests/unit/` + `tests/integration/` (`1,160` tests via `pytest` default / `unittest` fallback) + single-pass PEP 669 function coverage | ~105s; `>= 65.0%` (`75.7%` live) |
-| **Pytest Direct & Parallel** | `pytest -q` / `pytest -n auto --dist loadfile` | All `test_*.py` + `suite_*.py` (filterable by `-m "lint\|unit\|integration\|e2e\|property\|benchmark"`) | Multi-core via `pytest-xdist` |
-| **Opaque E2E Suite** | `python3 scripts/e2e_v630_suite.py` (or `pytest -m e2e`) | `tests/e2e_v630/` (`suite_sp.py`, `suite_cr.py`, `suite_nf.py` — `147` executed tests across `v6.3.0+`, `NF-17`, and `C-37` stories) | ~73s; strict offline harness |
-| **Coverage Audit** | `python3 scripts/audit_function_coverage.py --fail-below 65` | Live-traced function & module coverage across `145` source files | `100.0%` files (`145/145`), `75.7%` functions |
-| **Headless Real Kodi** | `python3 scripts/test_kodi_installs.py` | Flatpak Kodi 21.3 & 22.0 under `xvfb-run` + `scripts/kodi_e2e_mock_server.py` | Manual / local E2E verification |
-| **ONN Log Audit** | `python3 scripts/audit_onn_logs.py --concerns docs/CONCERNS.md` | Read-only `10.13.0.16` Kodi log pattern & concern regression check | Read-only HTTP `/tail` |
+| **Fast QA Gate** | `python3 scripts/qa_fast.py` (or `pytest -m lint`) | Ruff (`E9,F63,F7,F82,F811,F405,F541`), `compileall`, `tests/lint/` (`47` tests: `test_ast_integrity` [`28`], `test_docs_and_customizations` [`9`], `test_function_coverage` [`5`], `test_suite_quality` [`5`]) | ~22s; zero warnings/errors |
+| **Unified Full Gate** | `python3 scripts/verify_all.py --fail-below 65` | Ruff, `compileall`, all `tests/lint/` + `tests/unit/` + `tests/integration/` (**`1,303` `pytest` main tests** via `--runner pytest` default / **`1,217` `unittest` discover** fallback) + single-pass PEP 669 `unittest+cov` function coverage | ~96s; `>= 65.0%` (**`76.91%` live**) |
+| **Pytest Direct & Parallel** | `pytest -q` / `pytest -n auto --dist loadfile` | All `test_*.py` + `suite_*.py` (`1,376` AST defs; filterable by `-m "lint\|unit\|integration\|e2e\|property\|benchmark"`) | Multi-core via `pytest-xdist` |
+| **Opaque E2E Suite** | `python3 scripts/e2e_v630_suite.py` (or `pytest -m e2e`) | `tests/e2e_v630/` (**`140` runtime tests**: `suite_cr.py` [`72`], `suite_sp.py` [`24`], `suite_nf.py` [`22` AST defs / `24` runtime], plus `20` inherited `test_v630_wave3_features`) | ~73s; strict offline harness |
+| **Coverage Audit** | `python3 scripts/audit_function_coverage.py --fail-below 65` | Live-traced function & module coverage across all **4 add-ons** (`157` source files, `2,395` functions / `1,673` public) | `100.0%` files (`157/157`), **`76.91%` functions** |
+| **Headless Real Kodi** | `python3 scripts/test_kodi_installs.py` | Flatpak Kodi 21.3 & 22.0 under `xvfb-run` across all 4 add-ons + `scripts/kodi_e2e_mock_server.py` | Manual / local E2E verification |
+| **ONN Log Audit** | `python3 scripts/audit_onn_logs.py --concerns docs/CONCERNS.md` | Read-only `10.13.0.16` Kodi log pattern, quad-addon version & concern regression check | Read-only HTTP `/tail` |
 
 ### Offline Mock & Harness Layer (`tests/`)
 
 - **`tests/conftest.py`**: Blocks live network sockets, stubs `xbmc`, `xbmcaddon`, `xbmcgui` (`MockWindowXMLDialog` with `onInit`/`onAction`/`onClick`/`onFocus` lifecycle), `xbmcplugin`, and `xbmcvfs`, auto-tags `pytest` items with `lint`/`unit`/`integration`/`e2e` markers, and provides reusable `@pytest.fixture` helpers (`kodi_profile`, `kodi22_strict`, `isolated_window_props`, `reset_kodi_settings`).
-- **`tests/unit/test_pytest_property_and_time_invariants.py`**: Property-based fuzzing (`hypothesis` / `@pytest.mark.parametrize` for `isolate_show_title`, `score_title_candidate`, `domains.join_url`, 64KB UTF-8 window property ceiling, and `1.03` PAL subtitle rescaling monotonicity), deterministic time-travel tests (`freezegun` across `AdaptiveCircuitBreaker` `300s -> 900s -> 3600s -> HALF_OPEN -> CLOSED`), and hot-path micro-benchmarks (`pytest-benchmark`).
-- **`tests/kodi_profile.py`**: Dual-version `KodiProfile('21'|'22', strict_skin_controls=True)` simulating Kodi 21 (`MockInfoTagVideo21`, ISO 639-2 `jpn`/`eng`, empty chapters) and Kodi 22 (`MockInfoTagVideo22`, strict SWIG non-null contracts, BCP 47 `ja`/`en`, `Player.GetChapters`), plus real `settings.xml` and 1080i skin XML control validation.
+- **`tests/unit/test_pytest_property_and_time_invariants.py`** (`8`): Property-based fuzzing (`hypothesis` / `@pytest.mark.parametrize` for `isolate_show_title`, `score_title_candidate`, `domains.join_url`, 64KB UTF-8 window property ceiling, and `1.03` PAL subtitle rescaling monotonicity), deterministic time-travel tests (`freezegun` across `AdaptiveCircuitBreaker` `300s -> 900s -> 3600s -> HALF_OPEN -> CLOSED`), and hot-path micro-benchmarks (`pytest-benchmark`).
+- **`tests/kodi_profile.py`**: Dual-version `KodiProfile('21'|'22', strict_skin_controls=True)` simulating Kodi 21 (`MockInfoTagVideo21`, ISO 639-2 `jpn`/`eng`, empty chapters) and Kodi 22 (`MockInfoTagVideo22`, strict SWIG non-null contracts, BCP 47 `ja`/`en`, `Player.GetChapters`), plus real `settings.xml` and 42-template 1080i skin XML control validation.
 - **`tests/e2e_v630/e2e_helpers.py`**: `E2EHermeticEnv` (isolated temp `userdata`, SQLite DBs, `KodiProfile`) and `E2EMockServer` (local HTTP server for scraper/debrid/subtitle/mappings E2E journeys).
 
 ---
 
-## 2. Cross-Addon Lint & Quality Gate (`tests/lint/` — 46 `test_*` defs)
+## 2. Cross-Addon Lint & Quality Gate (`tests/lint/` — 47 `test_*` defs)
 
-Enforces invariants across `plugin.video.otaku.rpdev`, `service.subtitles.otaku.rpdev`, and `context.otaku.rpdev`:
+Enforces invariants across all **4 add-ons** (`plugin.video.otaku.rpdev`, `service.otaku.rpdev`, `service.subtitles.otaku.rpdev`, and `context.otaku.rpdev`):
 
 | File | `test_*` | Enforced Invariants |
 |---|---|---|
-| `tests/lint/test_ast_integrity.py` | `27` | Zero circular `<requires>/<import>` dependencies across all 3 add-ons, zero `soupsieve` (`.select`/`.select_one`), `PROTOCOL_TLS_CLIENT` enforcement, zero Python 3.13/3.14 removed stdlib imports, `settings.xml` parity, 1080i skin XML nav-ID integrity, `WindowXML` disposal, `super().__init__()` |
-| `tests/lint/test_docs_and_customizations.py` | `9` | `AGENTS.md` `< 22,000` bytes, `.agents/skills/*/SKILL.md` YAML frontmatter, relative Markdown link resolution across `README.md`/`docs/*.md`, `news.txt` `<= 32`-char dividers, `CONCERNS.md` integer cursor, `--fail-below 65` parity, companion `addon.xml` ↔ `changelog.txt` version parity |
-| `tests/lint/test_function_coverage.py` | `5` | Dynamic 100% module import coverage across all 3 add-ons (`_TARGET_FILES`), ensuring no orphan/untested source file escapes tracking |
+| `tests/lint/test_ast_integrity.py` | `28` | Zero circular `<requires>/<import>` dependencies across all **4 add-ons**, **`otaku_service` leaf-module zero-plugin-import isolation** (`migration`, `metrics`, `safe_json`, `connectivity`, `circuit_breaker`, `sqlite_pool`), zero `soupsieve` (`.select`/`.select_one`), `PROTOCOL_TLS_CLIENT` enforcement, zero Python 3.13/3.14 removed stdlib imports, `C-36` indirect/template `settings.xml` parity, 42-template 1080i skin XML `<defaultcontrol>`/nav-ID/BBCode integrity, studio logo slug/SHA-256 deduplication, `WindowXML` disposal, `super().__init__()` |
+| `tests/lint/test_docs_and_customizations.py` | `9` | `AGENTS.md` `< 22,000` bytes, `.agents/skills/*/SKILL.md` YAML frontmatter, relative Markdown link resolution across `README.md`/`docs/*.md`, `news.txt` `<= 32`-char dividers, `CONCERNS.md` integer cursor & `CONCERN_PATTERNS` parity, sequential `PLANS.md` sections, `--fail-below 65` parity, companion `addon.xml` ↔ `changelog.txt` version parity |
+| `tests/lint/test_function_coverage.py` | `5` | Dynamic 100% module import coverage across all **4 add-ons** (`157/157` `.py` files via `discover_source_files`), ensuring no orphan/untested source file escapes tracking |
 | `tests/lint/test_suite_quality.py` | `5` | Anti-placeholder gate: forbids zero-assertion tests, tautologies, `except Exception: pass` in `test_*`, unexecuted `module_from_spec`, and `assertIsNotNone`-only tests |
 
 ---
 
 ## 3. Per-Addon Test Breakdown
 
-### A. `plugin.video.otaku.rpdev` (Core Video Add-on — `~1,130+` `test_*` defs)
+### A. `plugin.video.otaku.rpdev` (Core Video Add-on — `145` `.py` files, `2,282` functions)
 
 #### 1. Core UI, Router, WindowXML & Settings
-- **Settings & Schema**: `test_all_settings_outcomes.py` (`14` — `503` declared settings), `test_settings_schema_and_code_references.py` (`14`), `test_settings_manager.py` (`13`), `test_settings_routes_audit.py` (`2`), `test_setup_wizard.py` (`11`), `test_clean_settings.py` (`3`).
-- **Sprint Hardening & Coverage Expansion**: `test_ws1_to_ws5_sprint_features.py` (WS-1..WS-5), `test_browsers_mal_and_otaku_coverage.py`, `test_debrid_providers_deep_coverage.py`, `test_watchlist_kitsu_and_flavors_coverage.py`, `test_embed_extractor_and_context_xml_coverage.py`, `test_audit_onn_logs.py`.
-- **WindowXML & UI Events**: `test_windows_dialogs.py` (`4`), `test_windowxml_event_dispatch.py` (`12`), `test_end_user_ui_and_routes.py` (`6`), `test_ui_core_engine.py` (`10`), `test_clear_cache_dialog.py` (`11`), `test_menu_order.py` (`23`), `test_menu_auto_refresh.py` (`6`), `test_colors.py` (`3`), `test_changelog_dismissal.py` (`4`), `test_v640_features.py` (`4` — NF-12 `SeriesProfileDialog` save/cancel/back close & overrides).
+- **Settings & Schema**: `test_all_settings_outcomes.py` (`14` — **`521`** declared settings across `431` plugin + `61` service + `29` subtitle), `test_settings_schema_and_code_references.py` (`15`), `test_settings_manager.py` (`13`), `test_settings_routes_audit.py` (`2`), `test_setup_wizard.py` (`12`), `test_clean_settings.py` (`5`), `test_settings_and_changelog.py` (`13`).
+- **Sprint Hardening, Release-Group, Kodi 22 & Coverage Expansion**: `test_ws1_to_ws5_sprint_features.py` (`16` — WS-1..WS-5), `test_coverage_core_ui.py` (`35`), `test_browsers_mal_and_otaku_coverage.py` (`6`), `test_debrid_providers_deep_coverage.py` (`5`), `test_watchlist_kitsu_and_flavors_coverage.py` (`2`), `test_embed_extractor_and_context_xml_coverage.py` (`3`), `test_release_group_pinning.py` (`11` — `SCHEMA_VERSION = '1.0.17'`, 40-group multi-select, global sort/filter tie-breaking, `context.otaku.seriesprofile`), `test_kodi22_piers_integrations.py` (`10` — `NF-15` AniChart inline trailers, `NF-16` CEC/standby throttling, HDR `setHdrType` badges, `@Route('deeplink/*')`), `test_log_audit_fixes.py` (`16` — `v6.9.2`–`v6.9.3` ONN audit fixes: service registration wait, SWIG proxy cleanup, AnimePahe mirror/CF rotation, `MAX_AUTO_ATTEMPTS=10`, `buffer_stall` 30s guard, HLS `-0.25s` nudge, 3GB+ memory scaling).
+- **WindowXML & UI Events**: `test_windows_dialogs.py` (`4`), `test_windowxml_event_dispatch.py` (`12`), `test_end_user_ui_and_routes.py` (`6`), `test_ui_core_engine.py` (`10`), `test_clear_cache_dialog.py` (`11`), `test_menu_order.py` (`23`), `test_menu_auto_refresh.py` (`6`), `test_colors.py` (`3`), `test_changelog_dismissal.py` (`4`), `test_v640_features.py` (`4` — NF-12 11-row `SeriesProfileDialog` save/cancel/back close & overrides).
 
 #### 2. Scrapers, Candidate Scoring & Filtering
 - **Top-100 & Scoring Matrix**: `test_top100_hermetic_regression.py` (`5` — 576-title matrix across all 7 scrapers), `test_scraper_candidate_scoring.py` (`16`), `test_centralized_title_scoring.py` (`17`), `test_part_filter.py` (`5`), `test_source_type_filter.py` (`6`).
@@ -64,76 +64,82 @@ Enforces invariants across `plugin.video.otaku.rpdev`, `service.subtitles.otaku.
 
 #### 5. Database, Lifecycle, Security, Kodi 21/22 & Regressions
 - **Core Persistence & Stability**: `test_database_and_client.py` (`17`), `test_atomic_and_security.py` (`7`), `test_security_and_memory.py` (`9`), `test_cpython_invoker_lifecycle.py` (`13`), `test_system_health_and_recovery.py` (`6`), `test_kodi_21_22_dual_compat.py` (`32`), `test_mock_harness_capabilities.py` (`7`).
-- **Wave / Audit / Regression Suites**: `test_v630_wave3_features.py` (`20`), `test_v642_hardening.py` (`10`), `test_concerns_deep_audit_v629.py` (`13`), `test_concerns_remediations_v625.py` (`12`), `test_review10_fixes_v6211.py` (`7`), `test_review12_fixes_v6213.py` (`5`), `test_upstream_pr_parity_v6210.py` (`8`), `test_audit_remediations.py` (`15`), `test_audit_onn_logs.py` (`10`), `test_challenger_m1_2_adversarial.py` (`14`), `test_challenger_m3_adversarial.py` (`4`), `test_c34_c35_regressions.py` (`9`), `test_milestone2_adversarial_hardening.py` (`6`), `test_milestone_v6_hardening.py` (`12`), `test_performance_and_flair.py` (`11`), `test_project_state_audit_v626.py` (`8`), `test_resilience_and_ui.py` (`10`), `test_resource_and_stability.py` (`10`), `test_stability_fixes.py` (`7`), `test_stability_resilience.py` (`10`), `test_standards_and_security.py` (`5`), `test_standards_resilience.py` (`7`), `test_subsystem_hardening_v597.py` (`11`), `test_subsystem_hardening_v598.py` (`11`).
+- **Wave / Audit / Regression Suites**: `test_v630_wave3_features.py` (`20`), `test_v642_hardening.py` (`10`), `test_concerns_deep_audit_v629.py` (`13`), `test_concerns_remediations_v625.py` (`12`), `test_review10_fixes_v6211.py` (`7`), `test_review12_fixes_v6213.py` (`5`), `test_upstream_pr_parity_v6210.py` (`8`), `test_audit_remediations.py` (`15`), `test_audit_onn_logs.py` (`3`), `test_challenger_m1_2_adversarial.py` (`14`), `test_challenger_m3_adversarial.py` (`4`), `test_c34_c35_regressions.py` (`9`), `test_milestone2_adversarial_hardening.py` (`6`), `test_milestone_v6_hardening.py` (`12`), `test_performance_and_flair.py` (`11`), `test_project_state_audit_v626.py` (`8`), `test_resilience_and_ui.py` (`10`), `test_resource_and_stability.py` (`10`), `test_stability_fixes.py` (`7`), `test_stability_resilience.py` (`10`), `test_standards_and_security.py` (`5`), `test_standards_resilience.py` (`7`), `test_subsystem_hardening_v597.py` (`11`), `test_subsystem_hardening_v598.py` (`11`).
 
 #### 6. Integration & Opaque E2E (`tests/integration/` & `tests/e2e_v630/`)
-- `tests/integration/test_end_to_end_user_journeys.py` (`4`), `test_full_system_lifecycle.py` (`4`), `test_resolvers_and_routes.py` (`5`).
-- `tests/e2e_v630/suite_sp.py` (`23` — stability/performance invariants), `suite_cr.py` (`72` — critical/cross-addon regressions), `suite_nf.py` (`18` + inherited Wave 3 tests — `NF-*` features with >=2:1 negative/edge-to-happy ratio).
+- `tests/integration/test_end_to_end_user_journeys.py` (`4`), `test_full_system_lifecycle.py` (`4`), `test_resolvers_and_routes.py` (`5`) — `13` integration tests total.
+- `tests/e2e_v630/suite_sp.py` (`24` — stability/performance invariants & `C-37`), `suite_cr.py` (`72` — critical/cross-addon regressions), `suite_nf.py` (`22` AST defs / `24` runtime + `20` inherited `test_v630_wave3_features` — `NF-*` features with >=2:1 negative/edge-to-happy ratio; **`140` total E2E runtime tests**).
 
 ---
 
-### B. `service.subtitles.otaku.rpdev` (Native Subtitle Companion)
+### B. `service.subtitles.otaku.rpdev` (Native Subtitle Companion — `v1.1.1`, `1` `.py` file, `13` functions)
 
-- **Coverage**: `service.subtitles.otaku.rpdev/service.py` achieves **88.9% (`8/9`)** function coverage.
 - **Test Files**:
   - `tests/unit/test_subtitle_service_and_auto_download.py` (`25`): `action=search`, `action=manualsearch`, `action=download`, `sync`/`hearing_imp` badges, profile `temp/` staging, Kodi 22 BOM/WEBVTT/VFS `g_directoryCache` contract, `auto_download_subtitles` mismatch skipping & playback-stop abort, 25fps PAL rescaling, sparse Signs-only `.vtt` auto-upgrade.
-  - `tests/unit/test_subtitles.py` (`26`) & `tests/unit/test_native_subtitles.py` (`25`): 6-provider parsers (`opensubtitles`, `subdl`, `subsource`, `podnadpisi`, `bsplayer`, `addic7ed`), archive extraction, SDH tag stripping, language normalization.
+  - `tests/unit/test_subtitles.py` (`26`) & `tests/unit/test_native_subtitles.py` (`25`): **8-provider** engine architecture (`opensubtitles`, `subdl`, `subsource`, `podnadpisi`, `bsplayer`, `addic7ed`, `jimaku`, `animetosho`), archive extraction, SDH tag stripping, language normalization.
+  - `tests/unit/test_native_anime_subtitle_providers.py` (`16`): `JimakuService` & `AnimetoshoSubtitleService` (Japanese-only short-circuit, API key auth, `eid -> aid -> q` JSON feed, bounded detail fetches `<= 2`, standalone `.ass`/`.srt`/`.xz` attachments, `S1E21+` fallback, `client.bypass_connectivity_gate()`).
+  - `tests/unit/test_subtitle_settings_split.py` (`9`): `v1.1.0` 29-setting split across `SubtitleService` & `SubtitleProviders`, dual-trigger pre-prune migration with readiness guard, `otaku.subtitle_settings_epoch` invalidation, tri-profile backup/wipe preserving C-30 `temp/`.
+  - `tests/unit/test_subtitle_timing_and_delay_persistence.py` (`20`): chapter-aligned subtitle calibration (`otaku.scene_markers` `'kind'`/`'type'`, OP-end calibration, ASS Title/Sign false-positive guards), strictly RO `MyVideos*.db` `SubtitleDelay` persistence (`database.update_series_sub_offset()`), and Skin Shortcuts modal dialog protection.
+  - `tests/unit/test_log_audit_fixes.py` (`16`): `MAX_AUTO_ATTEMPTS = 10` with URL dedup, `MAX_PACK_ATTEMPTS = 3` non-pack-first ranking, and `_nudge_hls_subtitle_render()` `-0.25s` HLS micro-seek.
   - `tests/unit/test_coverage_routes_browsers_windows_subtitles.py` (`14`), `tests/unit/test_review10_fixes_v6211.py` (`7`), `tests/e2e_v630/suite_cr.py`, plus `tests/lint/` (`test_ast_integrity.py`, `test_docs_and_customizations.py`, `test_function_coverage.py`).
 
 ---
 
-### C. `context.otaku.rpdev` (Global Context Menu Companion)
+### C. `context.otaku.rpdev` (Global Context Menu Companion — `v1.0.50`, `1` runtime `.py` + `2` scripts, `6` runtime functions)
 
 - **Coverage**: `context.otaku.rpdev/default.py` achieves **100.0% (`6/6`)** function coverage.
 - **Test Files**:
   - `tests/unit/test_context_menu_and_actions.py` (`6`): dispatches across `addon.xml` actions, `_extract_subpath`, `_extract_watch_target`, `get_video_info`.
-  - `tests/unit/test_anime_studio_resources.py` (`9`): verifies `studios/` and `genres/` PNG asset packs (`coloured` & `white`, 494+ icons) and `info.db` parity.
-  - `tests/unit/test_v642_hardening.py` (`10`), `tests/unit/test_v630_wave3_features.py` (`20`), `tests/unit/test_all_settings_outcomes.py` (`14`), `tests/unit/test_concerns_remediations_v625.py` (`12`), `tests/e2e_v630/suite_cr.py`, `suite_nf.py`: widget `UniqueID`/`mal_id` resolution, non-Otaku `videodb://` safety, `process_context()` home-window properties.
-  - `tests/lint/`: circular dependency check, `addon.xml` ↔ `changelog.txt` version parity.
+  - `tests/unit/test_anime_studio_resources.py` (`9`): verifies `studios/` and `genres/` PNG asset packs (`coloured` & `white`, 494 deduplicated studio icons per style) and `info.db` parity.
+  - `tests/unit/test_embed_extractor_and_context_xml_coverage.py` (`3`): validates `context.otaku.rpdev/addon.xml` `<visible>` rule matrix (`DBTYPE`, `Window(home).Property(...)`, `ListItem.UniqueID(mal_id)`).
+  - `tests/unit/test_release_group_pinning.py` (`11`), `tests/unit/test_v642_hardening.py` (`10`), `tests/unit/test_v630_wave3_features.py` (`20`), `tests/unit/test_all_settings_outcomes.py` (`14`), `tests/unit/test_concerns_remediations_v625.py` (`12`), `tests/e2e_v630/suite_cr.py`, `suite_nf.py`: widget `UniqueID`/`mal_id` resolution, non-Otaku `videodb://` safety, `context.otaku.seriesprofile` toggle, `process_context()` home-window properties.
+  - `tests/lint/`: circular dependency check, studio PNG slug/SHA-256 deduplication, `addon.xml` ↔ `changelog.txt` version parity.
+
+---
+
+### D. `service.otaku.rpdev` (Companion Background Service & Shared Leaf Module — `v1.2.1`, `10` `.py` files, `94` functions / `53` public)
+
+- **Tracked Source Files (`10`)**: `service.otaku.rpdev/service.py` (`4` funcs), plus `service.otaku.rpdev/resources/lib/otaku_service/` (`__init__.py` [`0`], `daemon.py` [`32`], `sync.py` [`7`], `migration.py` [`6`], `metrics.py` [`2`], `safe_json.py` [`2`], `connectivity.py` [`18`], `circuit_breaker.py` [`14`], `sqlite_pool.py` [`9`]).
+- **Test Files**:
+  - `tests/unit/test_service_addon_split.py` (`19`): zero-plugin-import `migration.py`, `SERVICE_SETTING_IDS` (`30` keys) & `61`-setting `settings.xml` type parity, v1/v2 XML migration idempotency, plain-text v6.7.0+ disk readiness check, resilient settings proxy fallback, bidirectional `otaku.service_settings_epoch` invalidation, and `<2s` shutdown cleanup.
+  - `tests/unit/test_subtitle_settings_split.py` (`9`): startup `migrate_subtitle_settings()` trigger and `Monitor.check_subtitle_settings_changed()` / `otaku.subtitle_settings_epoch` mtime/size watch.
+  - `tests/unit/test_log_audit_fixes.py` (`16`): `_locate_otaku_plugin_path(require_registered=True)` 30s `AddonManager` upgrade wait and `daemon._shutdown_cleanup()` `control.release_kodi_proxies()` SWIG handle cleanup.
+  - `tests/unit/test_ws1_to_ws5_sprint_features.py` (`16`): `ConnectivityGate` (`otaku_service/connectivity.py`), `OTAKU_METRIC` (`otaku_service/metrics.py`), and `C-37` memory watermark guard.
+  - `tests/lint/test_ast_integrity.py` (`28`): **`test_otaku_service_leaf_modules_zero_plugin_imports`** (enforcing zero intra-Otaku plugin imports across `migration`, `metrics`, `safe_json`, `connectivity`, `circuit_breaker`, `sqlite_pool`) and `test_zero_circular_addon_dependencies` (acyclic 4-addon DAG).
+  - `tests/lint/test_function_coverage.py` (`5`) & `tests/lint/test_docs_and_customizations.py` (`9`): 100% file discovery across all `10` modules and `addon.xml` ↔ `changelog.txt` version parity.
 
 ---
 
 ## 4. Fixtures & Standalone QA Scripts
 
 - **Fixtures (`tests/fixtures/`)**: `top_100_anime_dataset.json`, `comprehensive_anime_dataset.json`, `subtitle_config_all_services.json`, `onn_kodi_log_sample.txt`, `media/sample_chapters.mkv`, `media/sample.srt`, plus JSON/HTML snapshots under `anilist/`, `animeschedule/`, `anizip/`, `debrid/`, `kitsu/`, `mal/`, `scrapers/`, `simkl/`.
-- **Additional Scripts (`scripts/`)**: `audit_kodi22_features.py`, `capture_kodi_screenshots.py`, `check_scraper_health.py`, `test_autoskip_coverage.py`.
+- **Additional Scripts (`scripts/`)**: `audit_kodi22_features.py`, `capture_kodi_screenshots.py`, `check_scraper_health.py`, `optimize_addon_assets.py` (staged `oxipng` PNG audit & release optimization across all 4 add-ons), `test_autoskip_coverage.py`.
 
 ---
 
 ## 5. Live Coverage Snapshot & Expansion Roadmap
 
-From `python3 scripts/audit_function_coverage.py --fail-below 65` (`1,119` unit/integration/lint tests):
-- **Overall**: `145/145` (`100.0%`) source files covered; `1,524/2,222` (`68.59%`) total functions; `1,071/1,599` (`66.98%`) public functions.
+From `python3 scripts/audit_function_coverage.py --fail-below 65` (`1,303` `pytest` / `1,217` `unittest` main tests at **`v6.9.7`**):
+- **Overall**: **`157/157` (`100.0%`)** source files covered across all 4 add-ons; **`76.91%`** total function coverage across **`2,395`** functions (**`1,673`** public functions), `+8.32%` above the `v6.4.11` baseline (`68.59%`) and well above the mechanically enforced `--fail-below 65` threshold.
 
-### Lowest-Coverage Modules (`plugin.video.otaku.rpdev`, `functions_count >= 4`)
+### Quad-Addon Source & Coverage Inventory (`v6.9.7`)
 
-| Module | Function Coverage | Priority Expansion Focus |
-|---|---|---|
-| `resources/lib/OtakuBrowser.py` | `7.7%` (`1/13`) | Browse/search/pagination delegation & error fallbacks |
-| `resources/lib/debrid/all_debrid.py` | `16.7%` (`3/18`) | Pin auth, magnet/cache checks, 429/error handling |
-| `resources/lib/debrid/premiumize.py` | `20.0%` (`6/30`) | Folder/transfer CRUD, directdl, stalled purge |
-| `resources/lib/WatchlistFlavor/Kitsu.py` | `24.1%` (`7/29`) | OAuth refresh, episode/status/score mutations, 404/429 paths |
-| `resources/lib/MalBrowser.py` | `24.2%` (`15/62`) | Genre/season/calendar pagers & malformed response handling |
-| `resources/lib/indexers/otaku.py` | `27.3%` (`6/22`) | Episode indexing, `append_episodes`, filler/dub merge |
-| `resources/lib/debrid/debrid_link.py` | `28.6%` (`4/14`) | OAuth refresh, torrent add/check, link resolution |
-| `resources/lib/ui/embed_extractor.py` | `30.6%` (`11/36`) | Host extractors, VTT/SRT/ASS edge cases, origin fallback |
-| `resources/lib/pages/debrid_cloudfiles.py` | `33.3%` (`2/6`) | Multi-debrid cloud file matching across episode/season queries |
-| `resources/lib/pages/torrentio.py` | `33.3%` (`3/9`) | Stream parsing, season/episode filtering, debrid cache batching |
-| `resources/lib/Main.py` | `34.1%` (`28/82`) | Genre/category directory builders & custom menu ordering |
-| `resources/lib/pages/watchnixtoons2.py` | `34.8%` (`16/46`) | Sub/Dub sequential scraping & `/ad-verify` fallback |
-| `resources/lib/debrid/torbox.py` | `35.3%` (`6/17`) | Usenet/torrent cache check & link unrestricting |
-| `resources/lib/windows/settings_backup.py` | `37.5%` (`3/8`) | Modal interactions for scoped export/restore (`series_overrides`) |
-| `resources/lib/windows/download_manager.py` | `39.3%` (`11/28`) | Queue progress updates, cancel/retry buttons, cleanup |
+| Add-on | Tracked `.py` Files | Total Functions | Public Functions | File Coverage |
+|---|---|---|---|---|
+| `plugin.video.otaku.rpdev` (`v6.9.7`) | `145` | `2,282` | `1,615` | `100.0%` (`145/145`) |
+| `service.otaku.rpdev` (`v1.2.1`) | `10` | `94` | `53` | `100.0%` (`10/10`) |
+| `service.subtitles.otaku.rpdev` (`v1.1.1`) | `1` | `13` | `3` | `100.0%` (`1/1`) |
+| `context.otaku.rpdev` (`v1.0.50`) | `1` (+`2` offline scripts) | `6` | `2` | `100.0%` (`1/1`) |
+| **Total (Quad-Addon)** | **`157`** | **`2,395`** | **`1,673`** | **`100.0%` (`157/157`) · `76.91%` functions** |
 
-### Strategic Expansion Targets by Add-on
+### Strategic Expansion Targets by Add-on (Next Target: `>= 80.0%`)
 
 1. **`plugin.video.otaku.rpdev`**:
-   - Add negative/error-path tests for `all_debrid.py`, `debrid_link.py`, `torbox.py`, and `premiumize.py` (using `E2EMockServer`).
-   - Expand `OtakuBrowser.py`, `MalBrowser.py`, and `Main.py` directory-builder coverage under `KodiProfile('22')`.
-   - Add targeted unit tests for `pages/debrid_cloudfiles.py`, `pages/localfiles.py`, and `service.py` 15-minute daemon loop branches (standby skip, retry drain, WAL checkpoint).
-2. **`service.subtitles.otaku.rpdev`**:
-   - Cover the remaining uncovered branch in `service.py` via direct `sys.argv` `__main__` entrypoint invocation tests.
-   - Add corrupted/nested `.rar`/`.7z` archive fallback tests and multi-language Kodi `DialogSubtitles` query edge cases.
-3. **`context.otaku.rpdev`**:
-   - Add an XML `<visible>` condition matrix test validating every `context.otaku.rpdev/addon.xml` rule (`DBTYPE`, `Player.HasMedia`, `Window(home).Property(...)`, `ListItem.UniqueID(mal_id)`).
-   - Add read-only `?mode=ro` query tests against `context.otaku.rpdev/info.db` and unit tests for `scripts/harvest_anime_studios.py` & `scripts/generate_missing_studios.py`.
+   - Expand negative/error-path coverage for `debrid/{all_debrid,debrid_link,torbox,premiumize,easynews}.py` and `pages/{debrid_cloudfiles,localfiles,torrentio,watchnixtoons2}.py` using `E2EMockServer`.
+   - Deepen `KodiProfile('22', strict_skin_controls=True)` WindowXML modal coverage across `windows/{anichart,sort_select,stats_window,settings_backup,download_manager}.py` and `routes/tools.py`.
+2. **`service.otaku.rpdev`**:
+   - Expand branch coverage across `otaku_service/daemon.py` (`MultipageWorker` pacing/failure recovery, `Monitor._sync_webpdb_state`, periodic tick exception paths) and `otaku_service/sync.py` (`.bak` rollback edge cases, corrupt manifest fallback).
+3. **`service.subtitles.otaku.rpdev`**:
+   - Exercise direct `sys.argv` `__main__` entrypoint invocations, corrupted/nested `.rar`/`.7z` archive fallbacks, and multi-language Kodi `DialogSubtitles` edge cases.
+4. **`context.otaku.rpdev`**:
+   - Add read-only `?mode=ro` query tests against `context.otaku.rpdev/info.db` and offline unit tests for `context.otaku.rpdev/scripts/harvest_anime_studios.py` & `context.otaku.rpdev/scripts/generate_missing_studios.py`.

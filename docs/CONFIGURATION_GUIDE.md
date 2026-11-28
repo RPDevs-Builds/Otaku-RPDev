@@ -1,55 +1,73 @@
 # Otaku-RPDev End-User Configuration Guide & Best Practices
 
-Welcome to the **Otaku-RPDev Configuration Guide**. This handbook provides clear explanations for all 12 settings categories, tuned hardware presets, and safety guidelines for advanced tuning items to help you achieve optimal performance and prevent broken configurations.
+Welcome to the **Otaku-RPDev Configuration Guide** (`v6.9.7` quad-addon suite). This handbook explains all **15 settings categories (521 settings)** organized cleanly across the three configurable add-ons (`plugin.video.otaku.rpdev`, `service.otaku.rpdev`, and `service.subtitles.otaku.rpdev`), tuned hardware presets, and safety guidelines for advanced tuning options so you get maximum reliability without breaking your setup.
+
+> **Related Docs:** [README.md](../README.md) · [FEATURES.md](FEATURES.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [DATA_MODELS_AND_STATE.md](DATA_MODELS_AND_STATE.md)
 
 ---
 
 ## Table of Contents
-1. [Settings Architecture Overview](#1-settings-architecture-overview)
+1. [Quad-Addon Settings Architecture Overview](#1-quad-addon-settings-architecture-overview)
 2. [Quick-Start Hardware Presets](#2-quick-start-hardware-presets)
    - [Low-RAM / Streaming Stick Preset (FireStick, Onn TV, 1GB–2GB RAM)](#low-ram--streaming-stick-preset-firestick-onn-tv-1gb2gb-ram)
+   - [Mid-Range 3GB Android TV Box Preset (Onn 4K Pro, 3GB 32-Bit ARM)](#mid-range-3gb-android-tv-box-preset-onn-4k-pro-3gb-32-bit-arm)
    - [High-Performance / Power User Preset (Nvidia Shield Pro, PC, 4GB+ RAM)](#high-performance--power-user-preset-nvidia-shield-pro-pc-4gb-ram)
-3. [Category-by-Category Configuration Breakdown](#3-category-by-category-configuration-breakdown)
+3. [Part A: `plugin.video.otaku.rpdev` (`v6.9.7`) — 10 Categories](#3-part-a-pluginvideootakurpdev-v697--10-categories)
    - [Category 1: General](#category-1-general)
    - [Category 2: Providers](#category-2-providers)
    - [Category 3: Scraping](#category-3-scraping)
-   - [Category 4: Cache & SQLite Tuning](#category-4-cache--sqlite-tuning)
-   - [Category 5: Playback & SmartPlay](#category-5-playback--smartplay)
-   - [Category 6: Subtitles (Embedded & External)](#category-6-subtitles-embedded--external)
-   - [Category 7: Sort and Filter](#category-7-sort-and-filter)
-   - [Category 8: Accounts (Debrid & Indexers)](#category-8-accounts-debrid--indexers)
-   - [Category 9: Watchlist (Sync & Trackers)](#category-9-watchlist-sync--trackers)
-   - [Category 10: Menu Customization](#category-10-menu-customization)
-   - [Category 11: Context Menu Customization](#category-11-context-menu-customization)
+   - [Category 4: Playback & SmartPlay](#category-4-playback--smartplay)
+   - [Category 5: Subtitles (Playback & Embedded Selection)](#category-5-subtitles-playback--embedded-selection)
+   - [Category 6: Sort & Filter](#category-6-sort--filter)
+   - [Category 7: Accounts (Debrid & Usenet)](#category-7-accounts-debrid--usenet)
+   - [Category 8: Watchlist (Sync & Trackers)](#category-8-watchlist-sync--trackers)
+   - [Category 9: Menu Customization](#category-9-menu-customization)
+   - [Category 10: Context Customization & Per-Series Profiles](#category-10-context-customization--per-series-profiles)
+4. [Part B: `service.otaku.rpdev` (`v1.2.1`) — 3 Categories](#4-part-b-serviceotakurpdev-v121--3-categories)
+   - [Category 11: Cache & Database](#category-11-cache--database)
    - [Category 12: Maintenance, Diagnostics & Storage](#category-12-maintenance-diagnostics--storage)
-4. [Advanced Tuning Danger Zones (How Not to Break Your Setup)](#4-advanced-tuning-danger-zones-how-not-to-break-your-setup)
+   - [Category 13: Solvers, Network & Debug](#category-13-solvers-network--debug)
+5. [Part C: `service.subtitles.otaku.rpdev` (`v1.1.1`) — 2 Categories](#5-part-c-servicesubtitlesotakurpdev-v111--2-categories)
+   - [Category 14: Subtitle Service](#category-14-subtitle-service)
+   - [Category 15: Subtitle Providers (8 Providers)](#category-15-subtitle-providers-8-providers)
+6. [Advanced Tuning Danger Zones (How Not to Break Your Setup)](#6-advanced-tuning-danger-zones-how-not-to-break-your-setup)
    - [SQLite PRAGMAs: Cache, MMAP & Memory Storage](#sqlite-pragmas-cache-mmap--memory-storage)
    - [CPython Language Invoker (Re-use Language Invoker)](#cpython-language-invoker-re-use-language-invoker)
    - [Custom View IDs](#custom-view-ids)
    - [Stream Size Limits vs. Missing Sources](#stream-size-limits-vs-missing-sources)
    - [Scraper Concurrency & Timeouts](#scraper-concurrency--timeouts)
    - [Data Recovery: Database Rebuild vs. Factory Reset](#data-recovery-database-rebuild-vs-factory-reset)
-5. [Troubleshooting & Emergency Recovery](#5-troubleshooting--emergency-recovery)
+7. [Troubleshooting & Emergency Recovery](#7-troubleshooting--emergency-recovery)
 
 ---
 
-## 1. Settings Architecture Overview
+## 1. Quad-Addon Settings Architecture Overview
 
-The Otaku-RPDev configuration interface is organized into **12 dedicated, domain-specific categories**:
+To keep each add-on's settings menu responsive and stay well inside Kodi's localization string budgets, Otaku-RPDev splits its **15 settings categories (521 declared settings)** across three add-ons—while keeping **1-click shortcuts**, **zero-loss automatic upgrade migration** (`otaku_service/migration.py`), **instant cross-addon sync** (`otaku.service_settings_epoch` / `otaku.subtitle_settings_epoch`), and **unified tri-profile Backup & Restore**:
 
-```
-├── 1. General               ── Addon startup, title formatting, view styles, artwork, and widgets
-├── 2. Providers             ── Torrent trackers, Usenet indexers, and direct embed hosters
-├── 3. Scraping              ── Scraper concurrency, timeouts, cloud filters, and local media
-├── 4. Cache                 ── TTL lifetimes, SQLite performance PRAGMAs, and selective purges
-├── 5. Playback              ── SmartPlay, audio track preferences, chapter marks, intro/outro skipping
-├── 6. Subtitles             ── Unified subtitle engine (`service.subtitles.otaku.rpdev`): auto-download, embedded track matching, APIs
-├── 7. Sort and Filter       ── Content catalog filters (year, season, format) + stream quality filters
-├── 8. Accounts              ── Debrid authorization (Real-Debrid, Premiumize, TorBox, AllDebrid, etc.)
-├── 9. Watchlist             ── Cloud sync (AniList, Kitsu, MyAnimeList, Simkl, Trakt) and pagination
-├── 10. Menu Customization   ── Enable or disable main menu and category submenus
-├── 11. Context Menu         ── Tailor right-click / context menu actions across media items
-└── 12. Maintenance          ── Database diagnostics, storage compacting, downloads, solvers, backups
+```text
+plugin.video.otaku.rpdev (v6.9.7) — 10 Categories (431 settings: 312 visible + 119 level-4)
+├── 1. General               ── Setup Wizard, service settings shortcut, titles, views, artwork, widgets, Language Invoker
+├── 2. Providers             ── Torrent trackers, Easynews Usenet, and direct embed hosters (incl. GogoAnime & AnimePahe)
+├── 3. Scraping              ── Concurrency, timeouts, auto-try-next, uncached torrents, cloud inspection, local files
+├── 4. Playback              ── SmartPlay, audio preference, chapters, OP/ED auto-skip, filler skipping, InputStream Adaptive
+├── 5. Subtitles             ── Embedded subtitle track rules + 1-click shortcut into Otaku Subtitles service settings
+├── 6. Sort & Filter         ── Catalog filters, resolution/size limits, release-title & release-group sorting/filtering
+├── 7. Accounts              ── 7 Debrid/Usenet authorizations + Debrid Quota Guard & Lazy Cache Probe
+├── 8. Watchlist             ── Native 4-tracker sync (AniList, Kitsu, MAL, Simkl), conflict policy, pagination, Trakt bridge
+├── 9. Menu Customization    ── Reorder/toggle Main, Sub, and Genre menus across all 8 content types
+└── 10. Context Customization── Toggle context.otaku.rpdev (v1.0.50) actions across lists & Home Screen widgets
+
+service.otaku.rpdev (v1.2.1) — 3 Categories (61 settings: 30 SERVICE_SETTING_IDS + 31 actions)
+   ↳ Open via Tools → Background Service & Maintenance Settings, or Settings → General → Setup Wizard
+├── 11. Cache & Database     ── Cache TTLs, SQLite performance PRAGMAs, selective purges, HiAnime domain refresh
+├── 12. Maintenance          ── DB/scraper diagnostics, 32-bit memory watermark, standby throttling, dual DB sync, backups
+└── 13. Solvers, Network & Debug ── FlareSolverr, Megacloud solver, IPv6/HTTP2 toggles, Web-PDB debugger
+
+service.subtitles.otaku.rpdev (v1.1.1) — 2 Categories (29 settings: 24 SUBTITLE_SETTING_IDS + 5 actions)
+   ↳ Open via Tools → Subtitle Service & Providers Settings, or Settings → Subtitles
+├── 14. Subtitle Service     ── Master toggle, auto-search/download, SDH stripping, chapter calibration, chardet, Kodi default
+└── 15. Subtitle Providers   ── All 8 online subtitle providers (OpenSubtitles, SubDL, SubSource, Podnadpisi, BSPlayer, Addic7ed, Jimaku, AnimeTosho) & API keys
 ```
 
 ---
@@ -57,197 +75,242 @@ The Otaku-RPDev configuration interface is organized into **12 dedicated, domain
 ## 2. Quick-Start Hardware Presets
 
 ### Low-RAM / Streaming Stick Preset (FireStick, Onn TV, 1GB–2GB RAM)
-For media sticks and low-memory Android TV devices where background memory pressure or Kodi crashes can occur:
+For 32-bit streaming sticks and low-memory Android TV devices (`<= 2500 MB` RAM) where OS low-memory kills can occur:
 
-| Setting Location | Setting Name | Recommended Value | Reason |
+| Add-on & Setting Location | Setting Name | Recommended Value | Reason |
 | :--- | :--- | :--- | :--- |
-| **Maintenance -> Playback Helpers** | CPython Language Invoker | **Disabled** | Drops memory usage between navigation runs, preventing OS low-memory kills. |
-| **Cache -> SQLite PRAGMAs** | Cache Size (MB) | `16 MB` | Prevents SQLite page cache from consuming excessive heap. |
-| **Cache -> SQLite PRAGMAs** | MMAP Size (MB) | `0 MB` (Disabled) | Avoids virtual memory fragmentation on 32-bit Android runtimes. |
-| **Cache -> SQLite PRAGMAs** | Temp Store in RAM | **Disabled** | Stores temporary sort tables on disk rather than RAM. |
-| **Scraping -> Scraper Tuning** | Concurrency Workers | `4` to `6` | Prevents network thread exhaustion on weak Wi-Fi chips. |
-| **Scraping -> Scraper Tuning** | Timeout | `15 seconds` | Gives slow network stacks ample time to resolve streams. |
-| **General -> Artwork** | Fanart Limit | `2` to `3` | Reduces background image caching overhead. |
-| **Watchlist -> General Sync** | Enable Watchlist Paging | **Enabled** | Loads 20–30 items at a time instead of 500+ items at once. |
-| **Watchlist -> General Sync** | Per Page Watchlist View | `20` | Keeps list views snappy and scrolling smooth. |
+| **Otaku RPDev → General → Language Invoker** | CPython Language Invoker (`reuselanguageinvoker`) | **Disabled** | Drops memory footprint between menu runs, preventing OS low-memory kills. |
+| **Otaku Service → Cache & Database → SQLite PRAGMAs** | Cache Size (`db.sqlite.cache_size_mb`) | `16 MB` | Keeps SQLite page cache compact on constrained heap. |
+| **Otaku Service → Cache & Database → SQLite PRAGMAs** | MMAP Size (`db.sqlite.mmap_size_mb`) | `0 MB` (Disabled) | Auto-enforced on `is_low_memory()`; avoids 32-bit virtual-address fragmentation. |
+| **Otaku Service → Cache & Database → SQLite PRAGMAs** | Temp Store in RAM (`db.sqlite.temp_store_ram`) | **Disabled** | Stores temporary sort tables on disk instead of RAM. |
+| **Otaku Service → Maintenance → Diagnostics** | Memory Watermark (`general.memory_watermark_mb`) | `900 MB` (Default) | Enforces `900 MB` RSS / `2600 MB` VmSize guard on `<= 2500 MB` sticks. |
+| **Otaku RPDev → Scraping → General Scraping** | Concurrency Workers (`scraper.concurrency.workers`) | `4` to `6` | Prevents socket/DNS exhaustion on weak Wi-Fi radios. |
+| **Otaku RPDev → Scraping → General Scraping** | Timeout (`general.timeout`) | `15 seconds` | Gives slower network stacks adequate time to resolve streams. |
+| **Otaku RPDev → General → Artwork Customization** | Fanart Limit (`artwork.fanart.count`) | `2` to `3` | Reduces background texture caching overhead. |
+| **Otaku RPDev → Watchlist → General Sync** | Enable Watchlist Paging / Per Page | **Enabled** / `20` | Loads 20 items per page instead of 500+ at once for smooth scrolling. |
+
+---
+
+### Mid-Range 3GB Android TV Box Preset (Onn 4K Pro, 3GB 32-Bit ARM)
+For 3GB Android TV boxes running 32-bit Kodi (`> 2500 MB` detected RAM):
+
+| Add-on & Setting Location | Setting Name | Recommended Value | Reason |
+| :--- | :--- | :--- | :--- |
+| **Otaku Service → Maintenance → Diagnostics** | Memory Watermark (`general.memory_watermark_mb`) | `900 MB` (Default) | Automatically scales to **1152 MB RSS / 3400 MB VmSize** on `> 2500 MB` RAM hosts so startup background pre-caching stays active without OOM risk. |
+| **Otaku Service → Maintenance → Diagnostics** | Standby & CEC Throttling (`general.standby_throttling`) | **Enabled** | Pauses periodic background work during screensaver/standby and catches up promptly on wake. |
+| **Otaku Service → Cache & Database → SQLite PRAGMAs** | Cache Size / MMAP Size | `16`–`32 MB` / `0 MB` | Fast queries while preserving 32-bit virtual-memory headroom. |
+| **Otaku RPDev → Scraping → General Scraping** | Concurrency Workers / Timeout | `6`–`8` / `12`–`15 seconds` | Balanced scrape speed and Wi-Fi stability. |
 
 ---
 
 ### High-Performance / Power User Preset (Nvidia Shield Pro, PC, 4GB+ RAM)
-For dedicated boxes, HTPCs, and mini-PCs with ample RAM and high-speed broadband:
+For 64-bit boxes, HTPCs, and mini-PCs with ample RAM and fast broadband:
 
-| Setting Location | Setting Name | Recommended Value | Reason |
+| Add-on & Setting Location | Setting Name | Recommended Value | Reason |
 | :--- | :--- | :--- | :--- |
-| **Maintenance -> Playback Helpers** | CPython Language Invoker | **Enabled** | Keeps Python hot in memory for instantaneous directory rendering. |
-| **Cache -> SQLite PRAGMAs** | Cache Size (MB) | `64 MB` to `128 MB` | Ultra-fast database queries for massive catalogs. |
-| **Cache -> SQLite PRAGMAs** | MMAP Size (MB) | `64 MB` to `128 MB` | Memory-mapped I/O eliminates kernel read calls for SQLite. |
-| **Cache -> SQLite PRAGMAs** | Temp Store in RAM | **Enabled** | Indexes and sorting tables are generated directly in memory. |
-| **Scraping -> Scraper Tuning** | Concurrency Workers | `10` to `12` | Scrapes all providers in parallel in under 3 seconds. |
-| **Scraping -> Scraper Tuning** | Timeout | `10 seconds` | Fails fast on unresponsive mirrors. |
-| **General -> Artwork** | Fanart Limit | `5` to `10` | Full rotating background artwork gallery per show. |
-| **Watchlist -> General Sync** | Prefetch Metadata | **Enabled** | Background-caches next episodes for instant playback initiation. |
+| **Otaku RPDev → General → Language Invoker** | CPython Language Invoker (`reuselanguageinvoker`) | **Enabled** | Keeps Python hot in memory for near-instant directory rendering. |
+| **Otaku Service → Cache & Database → SQLite PRAGMAs** | Cache Size (`db.sqlite.cache_size_mb`) | `32 MB` to `64 MB` | Maximum SQLite slider cache for rapid catalog and watchlist queries. |
+| **Otaku Service → Cache & Database → SQLite PRAGMAs** | MMAP Size (`db.sqlite.mmap_size_mb`) | `64 MB` to `128 MB` | Memory-mapped I/O eliminates repeated read syscalls on 64-bit systems. |
+| **Otaku Service → Cache & Database → SQLite PRAGMAs** | Temp Store in RAM (`db.sqlite.temp_store_ram`) | **Enabled** | Builds temporary sort/index tables directly in memory. |
+| **Otaku RPDev → Scraping → General Scraping** | Concurrency Workers (`scraper.concurrency.workers`) | `10` to `12` | Scrapes all providers in parallel in ~3 seconds. |
+| **Otaku RPDev → Scraping → General Scraping** | Timeout (`general.timeout`) | `10 seconds` | Fails fast on sluggish mirrors. |
+| **Otaku RPDev → General → Artwork Customization** | Fanart Limit (`artwork.fanart.count`) | `5` to `10` | Full rotating background artwork gallery per show. |
+| **Otaku RPDev → Watchlist → General Sync** | Prefetch Metadata (`watchlist.prefetch.enabled`) | **Enabled** | Background-caches next episodes for Zero-Wait playback start. |
 
 ---
 
-## 3. Category-by-Category Configuration Breakdown
+## 3. Part A: `plugin.video.otaku.rpdev` (`v6.9.7`) — 10 Categories
 
 ### Category 1: General
-- **Setup Wizard & Changelog**: Re-run the initial onboarding wizard at any time. Enable *Show Changelog every update* to see new features, bug fixes, and security patches whenever Otaku updates.
-- **Titles & Display**: Choose between **English** (e.g., *Attack on Titan*) and **Romaji** (e.g., *Shingeki no Kyojin*). Enabling *Hide Unaired Episodes* prevents unfinished future schedule slots from cluttering season views.
-- **View Types & Custom View IDs**: By default, Otaku selects Kodi's native list or poster views. If your skin supports specific view numeric IDs (e.g., Arctic Horizon, Pellucid, Aura), enable *Enable Custom View IDs* and enter your skin's container ID numbers.
-- **Artwork & Styling**: Customize studio logos (white, coloured, or none), select preferred artwork providers (Fanart-TV, TMDb, TVDB), and adjust the **Fanart Limit** slider.
+- **Setup Wizard & Service Shortcut**: Re-run the onboarding wizard (`setup.wizard`), toggle *Show Changelog every update* (`showchangelog`), verify SSL (`general.verify_ssl`), or jump straight into `service.otaku.rpdev` via **Background Service & Maintenance Settings** (`open_service_settings`).
+- **Titles, Spoilers & Display**: Choose **English** or **Romaji** (`titlelanguage`), toggle Search History, Smart Scroll, Clean Titles, Airing Countdowns (`interface.aired.show_countdown`), Spoiler Shield (`interface.spoilers.hide_thumbs`, `interface.spoilers.shield_mode`), and opt-in Kodi 22 muted inline AniChart trailer previews (`interface.anichart.inline_trailers`, `NF-15`).
+- **View Types & Custom View IDs**: Enable *Custom View Types* (`interface.viewtype`) or skin-specific numeric IDs (`interface.viewidswitch`). Note that `control.draw_items()` automatically protects modal dialogs such as `script.skinshortcuts` (*Customize Main Menu*) so adding Otaku shortcuts never cancels the dialog or mutates view modes.
+- **Artwork & Widgets**: Configure studio logo style (`coloured`, `white`, or none — 494 deduplicated studio PNGs/style + 21 genre PNGs in `context.otaku.rpdev`), artwork providers (Fanart-TV, TMDb, TVDB), `artwork.fanart.count`, and widget options (`widget.hide.nextpage`, `widgets.delay`).
+- **Language Invoker**: Toggle `reuselanguageinvoker` (`reuselanguageinvoker.toggle`, relocated from Maintenance in `v6.7.0`).
 
 ### Category 2: Providers
 Configure your scrape sources:
-- **Torrents / Debrid Providers**: Nyaa, Nyaa Alt, AnimeTosho, AnimeTosho Alt, NekoBT, Bitsearch, ThePirateBay, and Torrentio. (Torrentio includes an advanced configuration string for custom filters).
-  - **Automatic Direct ↔ Alt Failover (v6.2.13+)**: Both **AnimeTosho** (`animetosho.net` ↔ `animetosho-net.translate.goog`) and **Nyaa** (`nyaa.si` ↔ `nyaa-si.translate.goog`) automatically fail over to the opposite host and sticky-switch for the rest of the scrape if your selected host is blocked or rate-limited.
-- **Usenet**: Easynews integration (requires Easynews account authorized in Accounts).
-- **Direct Embed Providers**: Anikoto, AnimePahe, AnimePahe Alt, HiAnime, and WatchNixtoons2. HiAnime supports dynamic domain switching, and failing WAF-blocked mirrors (such as AnimePahe) automatically enter a session-persistent cooldown.
+- **Torrents / Debrid Providers**: `Nyaa` (`provider.nyaa`), `Nyaa Alt` (`provider.nyaaalt`), `AnimeTosho` (`provider.animetosho`), `AnimeTosho Alt` (`provider.animetoshoalt` + `animetosho.paging`), `NekoBT`, `Torrentio` (with custom `torrentio.config`), `Bitsearch`, and `ThePirateBay`.
+  - **Automatic Direct ↔ Alt Failover**: Both **AnimeTosho** (`animetosho.net` ↔ `animetosho-net.translate.goog`) and **Nyaa** (`nyaa.si` ↔ `nyaa-si.translate.goog`) automatically fail over to the opposite host and sticky-switch for the remainder of the scrape if the selected host errors or is blocked.
+- **Hosters / Usenet**: `Easynews` (`provider.easynews`; authorize under Category 7: Accounts).
+- **Direct Embed Providers**: `Anikoto`, `AnimePahe` (`provider.animepahe`, `provider.animepahealt`), `GogoAnime` (`provider.gogo`, `provider.gogoalt` via `gogoanime.py`), `HiAnime` (dynamic mirror switching), and `WatchNixtoons2`.
+  - **AnimePahe Mirror & Proxy Rotation**: Automatically rotates across healthy `animepahe_mirrors` and `translate.goog` with a **900s** per-mirror cooldown (instead of a 60-minute single-host lock) and supports FlareSolverr on Cloudflare 403 when enabled in `service.otaku.rpdev`.
 
 ### Category 3: Scraping
-- **Auto Try Next Source**: If a chosen stream fails or disconnects during playback start, Otaku will automatically fall back to the next best source without user intervention.
-- **Show Uncached Torrents (`show.uncached`) & Audio Filtering**: When `show.uncached` is disabled and **Preferred Source Audio** is set to **Dub / Dual-Audio**, only torrents that are *both* cached on your Debrid service *and* carry English/Dual-Audio tracks are retained. If an older or niche sequel shows few torrent results, temporarily enabling *Show Uncached* or switching audio filter to *Sub & Dub* reveals uncached or sub-only releases.
-- **Cloud Inspection**: When using Debrid providers, cloud inspection verifies whether torrent contents match the requested season and episode before presenting them in the source list.
-- **Local Media Folder**: Point Otaku to a local NAS or hard drive directory to merge your offline anime collection seamlessly with streamed sources.
+- **General Scraping**: *Auto Try Next Source* (`general.autotrynext`), `general.timeout`, `scraper.concurrency.workers`, fuzzy matching (`general.fuzzy`), and early termination toggles (`general.terminate.oncloud`, `onlocal`, `ontorrent`).
+- **Show Uncached Torrents (`show.uncached`) & Audio Filtering**: When `show.uncached` is disabled and **Preferred Source Audio** is set to **Dub / Dual-Audio**, only torrents that are *both* cached on your Debrid service *and* carry English/Dual-Audio tracks are kept. Temporarily enabling *Show Uncached* or switching audio filter to *Sub & Dub* reveals uncached or sub-only releases for older/niche sequels.
+- **Cloud Inspection & Local Media**: Per-debrid cloud inspection (`realdebrid`, `premiumize`, `alldebrid`, `torbox`) and local NAS/folder scanning (`provider.localfiles`, `folder.location`).
 
-### Category 4: Cache & SQLite Tuning
-- **TTLs (Time-To-Live)**: Control how long scrapers, torrent hashes, metadata, and airing calendars remain in cache before querying APIs again.
-- **SQLite Performance PRAGMAs**: Fine-tune the local SQLite database caching engine (`cache_size_mb`, `mmap_size_mb`, `synchronous`, `temp_store_ram`).
-- **Selective Cache Purging**: Selectively purge scrapers, debrid hashes, or metadata without wiping watch history or credentials.
+### Category 4: Playback & SmartPlay
+- **SmartPlay & Zero-Wait Binge**: Enables automatic next-episode playback (`general.smartplay`), season-pack reuse (`smartplay.reuse_season_pack`), quality & embed continuity (`smartplay.match_quality`, `smartplay.prefer_same_embed`), background pre-scraping/pre-resolving (`smartplay.prescrape`, `smartplay.preresolve`), and automatic mid-stream failover (`smartplay.stream_failover` — rotates after `stagnant_cycles >= 6` / `30s` on `buffer_stall`, skipping circuit-breaker tripping if `0` backup candidates exist so Kodi can reconnect).
+- **Audio & Playlist Behavior**: Configure Kodi language passthrough (`general.kodi_language`), preferred audio (`general.audio`), unaired playlist inclusion (`playlist.unaired`), and sequel continuation (`smartplay.continue_sequel`).
+- **Chapter Extraction & 3-Way Auto-Skip**: Queries native Kodi 22 `Player.GetChapters` demuxer chapters first, then pure-Python/ffprobe container chapters (`chapters.python.enable`, `ffprobe.chapters.enable`), then community timestamps (`AniSkip -> Anime-Skip -> IntroDB`) with OP/ED offset tuning (`skipintro.aniskip.offset`, `skipoutro.aniskip.offset`) and EOF-safe seeking (`_safe_seek_time()`).
+- **Playing Next, Binge Mode & Filler Auto-Skip**: Configure *Playing Next* (`smartplay.playingnextdialog`), *Binge Mode* (`smartplay.binge_mode` + `stillwatching_count`), **Display Filler & Recap Episode Badges** (`interface.filler.badges`), and **Filler Auto-Skip** (`smartplay.skip_filler` = *Skip Filler & Recap*; `smartplay.skip_mixed_filler` = *Skip All Including Mixed*).
+  - Even if Kodi's system setting *Play next video automatically* (`videoplayer.autoplaynextitem`) pre-populates the playlist with unfiltered directory items, `WatchlistPlayer._ensure_otaku_playlist()` trims and rebuilds it with filler skipping applied, sharing the same merged filler map across playlist queueing, Zero-Wait pre-scraping, and binge `Up Next` notifications.
+- **InputStream Adaptive**: Relocated into Playback (`inputstreamadaptive.enabled`, `inputstreamadaptive.settings`, `inputstreamhelper`).
 
-### Category 5: Playback & SmartPlay
-- **SmartPlay**: Automatically plays the next episode upon completion (`Zero-Wait` pre-scrapes & pre-resolves the next episode and prunes dead lead candidates automatically), matches stream quality across episodes, and prefers matching embed servers for continuity.
-- **Audio Stream Selection**: Specify whether your primary audio preference is Japanese, English Dub, or your system Kodi default language (overridable per show via Series Playback Profiles).
-- **3-Way Auto-Skip (AniSkip -> Anime-Skip -> IntroDB) & OP/ED Offset Calibration**: Seamlessly skips openings (OP) and endings (ED) using community timestamps from AniSkip, Anime-Skip, and IntroDB in fallback priority, with global and per-series OP/ED second-offset tuning.
-- **Chapter Markers**: Queries native Kodi 22 `Player.GetChapters` demuxer chapters first (decoupled from `ffprobe`), falling back to pre-probed pure-Python MKV/MP4 container chapters and community timestamps.
-- **Filler & Recap Badges + Binge Auto-Skip Filler (`v6.3.0+`)**: Enable **Display Filler & Recap Episode Badges** (`interface.filler.badges`) to tag episodes with `[FILLER]` / `[RECAP]` badges in listings, and **Auto-Skip Filler Episodes During Binge Playback** (`smartplay.skip_filler`) to exclude filler episodes automatically from binge playlists (safe-preserved if all remaining episodes are filler).
+### Category 5: Subtitles (Playback & Embedded Selection)
+- **Playback & Embedded Track Matching**: Keeps Otaku's in-player subtitle controls right alongside Playback: master embedded subtitle preference (`general.subtitles`), **1-click button** (`open_subtitle_service_settings`) to open `service.subtitles.otaku.rpdev` for all online subtitle engine & provider settings, embedded track type/language/keyword rules (`general.subtitles.type`, `subtitles.types`, `general.subtitles.keyword`, `subtitles.keywords`, `subtitles.customkeyword`), and *Enable Subtitles on Dub* (`general.dubsubtitles`).
+- **Dual BCP 47 / ISO 639-2 & Signs-Only Auto-Upgrade**: Matches both Kodi 20/21 (`jpn`/`eng`) and Kodi 22 (`ja`/`en`) stream codes seamlessly, and automatically upgrades sparse `<45`-cue Signs-only embed `.vtt` sidecars to Full Dialogue via `service.subtitles.otaku.rpdev` when Full Dialogue is requested (or when a per-series subtitle override is configured).
 
-### Category 6: Subtitles (Embedded & External)
-- **Subtitle Engine & Companion OSD Add-on (`service.subtitles.otaku.rpdev`)**: Automatically detects character encoding (`use_chardet`) to convert international tracks to UTF-8, supports Kodi's VideoOSD Download Subtitles dialog via `service.subtitles.otaku.rpdev v1.0.3`, and offers SDH hearing-impaired bracket/speaker tag stripping (`subtitles.strip_sdh_tags`) while preserving ASS override tags (`{\\an8}`).
-- **Embedded Track Auto-Selection & Signs-Only Auto-Upgrade**: Automatically activates internal subtitle tracks matching your language and keyword patterns (`dialogue`, `signs`, `full`). When an embed provider supplies only a sparse `<45`-cue Signs-only `.vtt` sidecar during English Dub playback, Otaku automatically upgrades by downloading a Full Dialogue subtitle track.
-- **Subtitle Intelligence v2 (6 Providers + Multi-Candidate Fallback + Kodi 22 VFS)**: Direct integration with **OpenSubtitles, SubDL, SubSource, Podnadpisi (Podnapisi.NET), BSPlayer, and Addic7ed** backed by `AdaptiveCircuitBreaker` health tracking and automatic multi-candidate fallback if the top candidate fails download or cue validation. Sidecars are validated for Kodi 22's `CDVDFactorySubtitle::CreateParser()` contract (stripping BOM/whitespace, origin fallback on error bodies, and per-play `vfs_path` registration in `g_directoryCache`).
+### Category 6: Sort & Filter
+- **Content Catalog Filters**: Filter directories by year, season, format, status, age rating, country of origin, genre, Dub-only/Show-Dub flags, and Adult (18+) (`search.adult`).
+- **Source Resolution & Size Limits**: Min/max resolution (`4K`, `1080p`, `720p`, `SD`), file filters, and movie/episode GB bounds (`general.movie.maxGB`, `general.episode.maxGB`).
+- **Sort Sourcing & Release Title Keyword Filters**: Interactive sort priority presets (`sort_select`), source audio filter (`general.source`), and 5 customizable include/exclude title keyword rules (`AND`/`OR`).
+- **Release Group Sorting and Filtering**: Configure global default-empty **Preferred Release Groups** (`general.release_group.preferred` via `select_preferred`), **Multi-Group Sort Tie-Breaking** (`general.release_group.tiebreak`: `Equal Boost` vs `Strict Selection Order`), and **Excluded Release Groups** (`general.release_group.excluded` via `select_excluded`). Per-series selections in *Series Playback Profile* take strict precedence over global and SmartPlay defaults while falling back safely if 0 sources match.
 
-### Category 7: Sort and Filter
-- **Content Catalog Filters**: Filter browse and search directories by release year, broadcast season (Winter, Spring, Summer, Fall), media format (TV, Movie, OVA, ONA, Special), airing status, age rating (PG-13, R-17+), and country of origin.
-- **Adult (18+) Filter**: Toggles adult / NSFW listings in search queries. Keep disabled for family-friendly media setups.
-- **Source Resolution & Size Limits**: Limit streams by maximum and minimum resolution (4K, 1080p, 720p, SD) and set maximum download file sizes for movies and episodes (GB limits).
-- **Source Priority**: Sort sources by Quality, Provider, Seeds, or Debrid cache status.
-- **Release Title Keyword Filters**: Include or exclude specific release groups, codecs (e.g., `HEVC`, `AV1`), or audio profiles (`FLAC`, `AAC`) using 5 customizable filter rules.
+### Category 7: Accounts (Debrid & Usenet)
+- **7 Supported Backends**: Real-Debrid, Premiumize, AllDebrid, Debrid-Link, TorBox, EasyDebrid, and Easynews (OAuth device-code auth wherever supported).
+- **Debrid Cloud Quota Guard & Opt-In Lazy Probe**: `debrid.quota_guard` (`true` by default) prunes the oldest stalled/error cloud transfers before adding new magnets (`NF-17`), while `debrid.lazy_cache_probe` (`false` opt-in) probes the top-3 Tier-3 candidates if batch cache lookup returns empty.
 
-### Category 8: Accounts
-Connect and manage third-party service credentials:
-- **Debrid Providers**: Real-Debrid, Premiumize, AllDebrid, Debrid-Link, TorBox, EasyDebrid.
-- **Usenet**: Easynews.
-- Uses OAuth device authentication where available—never stores plaintext passwords when token authentication is supported.
+### Category 8: Watchlist (Sync & Trackers)
+- **4 Native Trackers (`WatchlistFlavor`)**: **AniList**, **Kitsu**, **MyAnimeList (MAL)**, and **Simkl** with startup sync, paginated caching (`interface.watchlist.paging`, `interface.perpage.watchlist` 20–40 for 500+ libraries), and proactive background OAuth refresh in `service.otaku.rpdev`.
+- **External Trakt Bridge**: Optional scrobbling (`trakt.enabled`, `trakt.settings`, `trakt.script`) via the official `script.trakt` add-on (`script.trakt.ids` + MDBList ratings).
+- **Multi-Tracker Conflict Engine & 429 Retry Queue**: Configure `watchlist.sync.conflict_policy` (`Highest Progress Wins`, `Primary Tracker Wins`, or `Latest Updated Timestamp Wins`). Rate-limited/failed scrobbles persist in `scrobble_retry_queue` and replay automatically in `service.otaku.rpdev`. Use *Tools → Watchlist Telemetry* and *Cross-Watchlist Drift Auditor* for dry-run inspection and 1-click reconciliation.
 
-### Category 9: Watchlist
-Connect personal anime tracking accounts:
-- **Native Bidirectional Sync (4 Watchlist Flavors)**: Supports **AniList**, **Kitsu**, **MyAnimeList (MAL)**, and **Simkl** with startup sync, paginated caching (`Per Page` 20–40 for 500+ libraries), and proactive 15-minute OAuth token refresh.
-- **External Trakt Bridge**: Optional scrobbling integration (`trakt.enabled`, `trakt.settings`, `trakt.script`) requires the official `script.trakt` add-on (`script.trakt.ids` window property + MDBList ratings), separate from the 4 native `WatchlistFlavor` trackers.
-- **Multi-Tracker Conflict Engine & Persistent 429 Retry Queue (`v6.3.0+`)**: Configure **Multi-Tracker Watchlist Conflict Policy** (`watchlist.sync.conflict_policy`: `Highest Progress Wins`, `Primary Tracker Wins`, or `Latest Updated Timestamp Wins`). Rate-limited (HTTP 429 `Retry-After`) or failed scrobbles persist into `scrobble_retry_queue` and replay automatically in the background service loop.
-- **Watchlist Telemetry Inspector & Cross-Watchlist Drift Auditor**: Open *Watchlist Telemetry* or *Cross-Watchlist Drift Auditor* under Tools to inspect pending retries, preview a **Dry-Run Planned Mutations** diff across enabled trackers, and confirm 1-click bulk reconciliation.
+### Category 9: Menu Customization
+- Toggle, reorder, and reset Main, Sub, and Genre menus across all 8 content buckets (`Main Menus`, `Movies`, `TV Shows`, `TV Shorts`, `Specials`, `OVAs`, `ONAs`, `Music Videos`) via the interactive `menu_order.xml` editor.
 
-### Category 10 & 11: Menu, Context Menu & Per-Series Overrides
-- **Menu Customization**: Toggle, reorder, and reset all 24 Main, Sub, and Genre menus via the interactive `menu_order.xml` manager.
-- **Widget-Aware `context.otaku.rpdev` (`v1.0.47`) Quick Actions**: Right-click items both inside Otaku directories and third-party skin widgets (resolving `mal_id` from `InfoTagVideo.getUniqueIDs()`, `ListItem` properties, or URLs, with clean no-op safety on non-Otaku `videodb://` items) for *Find Recommendations*, *Find Relations*, *Watch Order*, *Rescrape*, *Source Select*, *Inspect ID Mappings* (`inspectmappings`), *Series Playback Profile* (`seriesprofile`), and *Manual Subtitle Search* (`manualsubtitles`).
-- **Per-Series Playback, Release-Group & Scraper Override Profiles (`NF-06`)**: Customize audio preference, subtitle language/mode, preferred provider, **multi-select preferred/excluded release groups** (across 40 preconfigured anime groups + custom entry), filler auto-skip mode, OP/ED skip offsets, subtitle timing offset, and scraper-only `episode_offset` per `mal_id` (canonical episode numbers sent to watchlist trackers are never altered by `episode_offset`). Profiles are stored in `series_overrides` and automatically exported/restored by **Backup & Restore**.
-- **Global Release Group Sorting & Filtering + Context Toggle**: Under `Settings > Sort and Filter > Release Group Sorting and Filtering`, configure default-empty `general.release_group.preferred`, `general.release_group.excluded`, and `general.release_group.tiebreak` (`Equal Boost` vs `Strict Selection Order`), and toggle `context.otaku.seriesprofile` in `Context Customization`. Also configure `subtitles.provider.jimaku` + `subtitles.jimaku.apikey` (masked credential), `subtitles.provider.animetosho`, `general.standby_throttling` (NF-16), and `interface.anichart.inline_trailers` (NF-15).
-
-### Category 12: Maintenance, Diagnostics & Storage
-- **Database & Circuit Breaker Diagnostics**: Run SQLite PRAGMA `integrity_check`, view `AdaptiveCircuitBreaker` provider cooldown states (and reset tripped providers with 1 click), inspect scraper hit rates/p90 latencies, check `general.memory_watermark_mb` (default `900 MB` on 32-bit ARM), and run `VACUUM` + WAL checkpoints.
-- **Debrid Cloud Quota Guard & Opt-In Lazy Probe** (`Accounts`): `debrid.quota_guard` (`true` by default) prunes oldest stalled/error transfers before adding magnets (`NF-17`), while `debrid.lazy_cache_probe` (`false` opt-in) probes top-3 Tier-3 candidates when batch cache lookup returns empty.
-- **Chapter-Aligned Subtitle Calibration** (`Subtitles`): `subtitles.auto_calibrate_chapters` (`false` opt-in) detects bounded multi-boundary chapter shifts and persists `sub_offset_ms` into per-series `SeriesProfileDialog` overrides.
-- **Resilient `mappings.db` Sync**: Supports compressed `.xz`/`.gz` downloads validated by SHA-256 and `PRAGMA quick_check(1)` before swap, automatically preserving and rolling back to `mappings.db.bak` if verification fails.
-- **Data Recovery & Backup**: View changelog, clear search history, rebuild schema non-destructively, or export/import settings, logins, and `series_overrides` profiles via `.json` backups.
-- **Downloads & Solvers**: Configure the local download folder, launch the Download Manager, and configure FlareSolverr / Megacloud solver URLs.
+### Category 10: Context Customization & Per-Series Profiles
+- **Widget-Aware `context.otaku.rpdev` (`v1.0.50`)**: Toggle any of the configurable context actions (`findrecommendations`, `findrelations`, `getwatchorder`, `viewreviews`, `viewstatistics`, `rescrape`, `sourceselect`, `logout`, `deletefromdatabase`, `watchlist`, `markedaswatched`, `markedasunwatched`, `markpreviouswatched`, `fanartselect`, `clearcache`, `inspectmappings`, `seriesprofile`) across in-addon lists and third-party skin widgets (resolving `mal_id` via `UniqueID`, `ListItem` property, or URL with no-op safety on non-Otaku `videodb://` items).
+- **11-Row Per-Series Playback Profile (`SeriesProfileDialog`, `series_overrides`, `SCHEMA_VERSION = '1.0.17'`)**: Override Audio Language, Subtitle Language, Subtitle Mode (`Full Dialogue` / `Signs & Songs` / `Smart Pair`), Preferred Provider, Filler Auto-Skip Mode, scraper-only Cour `episode_offset` (never alters watchlist scrobbling), Intro/Outro skip offsets (`-30s` to `+30s`), Subtitle Timing Offset (`sub_offset_ms`), Multi-Select Preferred Release Groups (40 preconfigured groups + custom entry), and Multi-Select Excluded Release Groups per `mal_id`. Per-series overrides take strict precedence in `sortSources()` and `_trigger_auto_subtitle_download()`, falling back safely when 0 candidates match, and are included automatically in Backup & Restore.
 
 ---
 
-## 4. Advanced Tuning Danger Zones (How Not to Break Your Setup)
+## 4. Part B: `service.otaku.rpdev` (`v1.2.1`) — 3 Categories
+
+Open directly from **Tools → Background Service & Maintenance Settings**, **Settings → General → Setup Wizard**, or **Add-ons → My add-ons → Services → Otaku RPDev Background Service → Configure**.
+
+### Category 11: Cache & Database
+- **Cache Duration (TTL)**: Master cache toggle (`general.kodi.cache`) and independent hour TTL sliders for scrapers (`cache.scrapers.ttl`, default `8h`), torrents (`cache.torrents.ttl`, `24h`), metadata (`cache.metadata.ttl`, `24h`), and calendars (`cache.calendar.ttl`, `24h`).
+- **Advanced SQLite Engine PRAGMAs**: `db.sqlite.cache_size_mb` (`2–64 MB`, default `16 MB`), `db.sqlite.mmap_size_mb` (`0–256 MB`, default `32 MB`, forced to `0` on low-RAM hardware), `db.sqlite.synchronous` (`OFF`/`NORMAL`/`FULL`, default `NORMAL`), and `db.sqlite.temp_store_ram`.
+- **Cache Actions**: Selective purges (`clear_cache_all`, `clear_cache_scrapers`, `clear_cache_debrid`, `clear_cache_metadata`), live `refresh_hianime_domains`, `clean_settings`, and category reset.
+
+### Category 12: Maintenance, Diagnostics & Storage
+- **Database & Storage Diagnostics**: Inspect database/scraper stats (`database_stats`, `scraper_stats`, `clear_scraper_metrics`), run `PRAGMA integrity_check` (`check_db_integrity`) and `VACUUM` (`vacuum_databases`), tune `general.memory_watermark_mb` (default `900 MB` RSS / `2600 MB` VmSize on `<= 2500 MB` sticks; automatically scales to `1152 MB` RSS / `3400 MB` VmSize on `> 2500 MB` 3GB+ hosts), and toggle `general.standby_throttling` (`NF-16`).
+- **Dual Database Sync (`Otaku-Mapping-DB` v2.8)**: *Force Sync Anime Mappings DB* (`sync_mappings`) updates both read-only `?mode=ro` databases (`mappings.db` and correlated `anime_metadata.db`) using `.xz`/`.gz`, ETag + SHA-256 verification, `PRAGMA quick_check(1)`, and `.bak` rollback. System Health displays a **Correlated Metadata** row (rows, aliases, synopses, external IDs); if `anime_metadata.db` is unavailable, Otaku falls back seamlessly to `mappings.db`.
+- **Data Recovery & Factory Reset**: View changelog, clear search/watch history or selected fanart, run completed watchlist sync, non-destructively `rebuild_database`, reset settings to defaults, or perform full `wipe_addon_data`.
+- **Downloads & Unified Tri-Profile Import/Export**: Set `download.location`, launch `download_manager`, and export/import `.json` backups (`export_settings`, `import_settings`) covering all three add-ons (`plugin.video.otaku.rpdev`, `service.otaku.rpdev`, `service.subtitles.otaku.rpdev`) plus `series_overrides` profiles.
+
+### Category 13: Solvers, Network & Debug
+- **Cloudflare & DDoS-GUARD Solver (FlareSolverr)**: `fs_enable`, `fs_url` (default `http://localhost:8191/v1`), and `fs_timeout` (`60s`). Requests full solved HTML (`returnOnlyCookies: False`) for JA3/JA4 TLS parity and powers Cloudflare 403 fallback on embed mirrors such as AnimePahe.
+- **Megacloud Solver**: `ms_enable` and `ms_url` (default `http://localhost:4000/`).
+- **Network Settings & Web-PDB**: Toggle IPv6 (`toggle_ipv6`) and HTTP/2 (`toggle_http2`), and configure optional remote debugging (`webpdb.enabled`, `webpdb.port`, `webpdb.mode`, `webpdb.trigger_now`).
+
+---
+
+## 5. Part C: `service.subtitles.otaku.rpdev` (`v1.1.1`) — 2 Categories
+
+Open directly from **Tools → Subtitle Service & Providers Settings**, **Settings → Subtitles → Open Subtitle Service & Providers Settings**, or **Add-ons → My add-ons → Subtitles → Otaku RPDev Subtitles → Configure**.
+
+### Category 14: Subtitle Service
+- **Native Subtitle Engine**:
+  - `subtitles.enabled`, `subtitles.auto_search`, `subtitles.auto_download` (`MAX_AUTO_ATTEMPTS = 10` with URL deduplication, Season Pack demotion + `MAX_PACK_ATTEMPTS = 3`, `S1E21+` multi-season search, and `client.bypass_connectivity_gate()` isolation so blocked subtitle hosts never trip the global DNS gate).
+  - `subtitles.prefer_sdh`, `subtitles.prefer_forced`, and ASS-tag-safe **Strip SDH Hearing-Impaired Tags** (`subtitles.strip_sdh_tags`).
+  - **Chapter-Aligned Subtitle Calibration (`subtitles.auto_calibrate_chapters`)**: Opt-in (`false` by default) bounded `±3s..±12s` shift detection supporting OP-at-0s episodes (`intro_start <= 2.0s`) with ASS Title/Sign false-positive guards, synchronized with async `AniSkip`/chapter markers.
+  - **Automatic Kodi OSD Subtitle Delay Persistence**: Adjusting Kodi's in-player *Subtitle offset / delay* slider while playing an external Otaku subtitle is read strictly read-only (`?mode=ro`) from `MyVideos*.db` (`settings.SubtitleDelay`) on stop/end and persisted non-destructively to `series_overrides` (`sub_offset_ms`) for subsequent episodes without double-shifting on replay.
+  - **Instant Manual HLS Display**: Downloading a subtitle manually through Kodi's OSD `DialogSubtitles.xml` automatically runs `_nudge_hls_subtitle_render()` (`showSubtitles(True)` + `-0.25s` micro-seek) so `inputstream.adaptive` HLS streams render the new track immediately.
+  - `subtitles.use_chardet` (UTF-8 encoding auto-detection), `subtitles.timeout` (`5–30s`, default `15s`), and `subtitles.results_limit` (`5–50`, default `20`).
+- **Kodi Integration & Actions**: 1-click **Set as Kodi Default Subtitle Service** (`subtitles.set_kodi_default`), **Manual Subtitle Search** (`subtitles.manual_search`), shortcut back to Otaku playback subtitle settings (`open_otaku_settings`), and category reset.
+
+### Category 15: Subtitle Providers (8 Providers)
+Enable/disable each provider independently and enter optional credentials/API keys:
+1. **OpenSubtitles** (`subtitles.provider.opensubtitles`, optional `username` & masked `password`) — supports `S1E21+` multi-season fallback queries.
+2. **SubDL** (`subtitles.provider.subdl`, optional `apikey`) — supports `S1E21+` fallback queries.
+3. **SubSource** (`subtitles.provider.subsource`, optional `apikey`) — queries multi-season entries on `S1E21+`.
+4. **Podnadpisi** (`subtitles.provider.podnadpisi`).
+5. **BSPlayer** (`subtitles.provider.bsplayer`).
+6. **Addic7ed** (`subtitles.provider.addic7ed`).
+7. **Jimaku (`jimaku.cc`)** (`subtitles.provider.jimaku`, masked `subtitles.jimaku.apikey`) — native Japanese anime subtitles via `anilist_id -> mal_id -> kitsu_id -> title` (zero network calls when API key is blank or non-Japanese is requested).
+8. **AnimeTosho** (`subtitles.provider.animetosho`) — extracts standalone `.ass`/`.srt`/`.xz` attachments with 3-digit zero-padded episode and title+episode fallback.
+
+---
+
+## 6. Advanced Tuning Danger Zones (How Not to Break Your Setup)
 
 > [!WARNING]
 > Incorrect configuration in these areas can cause severe slowdowns, Kodi crashes, or missing streams. Read these guidelines carefully before modifying advanced settings.
 
 ### SQLite PRAGMAs: Cache, MMAP & Memory Storage
-Located under: `Cache -> SQLite Performance PRAGMAs`
+Located under: `Otaku Service (service.otaku.rpdev) → Cache & Database → Advanced SQLite Engine PRAGMAs`
 
 1. **`db.sqlite.mmap_size_mb` (Memory-Mapped I/O)**:
-   - *Safe Values*: Automatically forced to `PRAGMA mmap_size = 0` (Disabled) across both read-write and read-only (`info.db`, `mappings.db`) pools whenever `control.is_low_memory()` detects 32-bit/low-RAM hardware (`C-37`); `64` to `128` on 64-bit Shield / PC.
+   - *Safe Values*: Automatically forced to `PRAGMA mmap_size = 0` (Disabled) across both read-write and read-only (`info.db`, `mappings.db`, `anime_metadata.db`) pools whenever `control.is_low_memory()` detects 32-bit/low-RAM hardware (`C-37`); `64` to `128 MB` on 64-bit Shield / PC.
    - *Danger*: Setting large MMAP sizes on a 32-bit Android streaming stick causes virtual-address-space fragmentation and native `std::bad_alloc` crashes to the home screen.
-2. **`db.sqlite.temp_store_ram` (In-Memory Temp Store)**:
+2. **`db.sqlite.cache_size_mb` (SQLite Page Cache)**:
+   - *Safe Values*: `16 MB` on streaming sticks; `32` to `64 MB` on Shield/PC (`64 MB` slider maximum).
+3. **`db.sqlite.temp_store_ram` (In-Memory Temp Store)**:
    - *Safe Values*: `false` (Disk) on low-end devices; `true` on Shield/PC.
-   - *Danger*: When enabled on devices with <2GB RAM, sorting a massive 2,000-item watchlist can exhaust available process RAM.
-3. **`db.sqlite.synchronous` (Disk Sync Mode)**:
+   - *Danger*: When enabled on devices with `<2GB` RAM, sorting a large watchlist can exhaust available process RAM.
+4. **`db.sqlite.synchronous` (Disk Sync Mode)**:
    - *Default*: `NORMAL`.
    - *Danger*: Setting this to `OFF` can corrupt your watchlist database if your device suffers a sudden power loss or Kodi is force-closed during a write.
 
 ---
 
 ### CPython Language Invoker (Re-use Language Invoker)
-Located under: `Maintenance -> Playback Helpers`
+Located under: `Otaku RPDev (plugin.video.otaku.rpdev) → General → Language Invoker`
 
-- **What it does**: Controls whether Kodi terminates the Python process after every menu action (`false`) or keeps it alive in memory (`true`).
-- **When to enable (`true`)**: Recommended for powerful devices (Shield Pro, PC, Mac, Linux). Navigating menus will be instant because the Python interpreter is already primed.
-- **When to disable (`false`)**: Recommended for low-RAM streaming sticks (FireStick 4K, Chromecast with Google TV, Onn 4K). Keeping Python alive continuously consumes 80MB–150MB of RAM. If you encounter crashes when navigating back from video playback, **disable** this setting immediately.
+- **What it does**: Controls whether Kodi terminates the Python interpreter after every menu action (`false`) or keeps it alive in memory (`true`).
+- **When to enable (`true`)**: Recommended for powerful devices (Shield Pro, PC, Mac, Linux). Navigating menus is nearly instantaneous because the Python interpreter remains primed.
+- **When to disable (`false`)**: Recommended for low-RAM streaming sticks (FireStick 4K, Chromecast with Google TV, Onn 4K). Keeping Python alive continuously consumes 80MB–150MB of RAM. If you encounter crashes returning from video playback, **disable** this setting immediately.
 
 ---
 
 ### Custom View IDs
-Located under: `General -> General Customization`
+Located under: `Otaku RPDev (plugin.video.otaku.rpdev) → General → General Customization`
 
 - **Setting**: `interface.viewidswitch` ("Enable Custom View IDs").
-- **Danger**: View IDs are skin-specific integers (e.g., `50`, `500`, `501`). If you enable this setting and enter an ID number that your current Kodi skin does not define, directory listings will appear completely **blank** or invisible.
-- **Recovery**: If directories disappear after editing View IDs, open `Settings -> General -> General Customization` and toggle *Enable Custom View IDs* to **Off**.
+- **Danger**: View IDs are skin-specific integers (e.g., `50`, `500`, `501`). Entering an ID number that your active Kodi skin does not define causes directory listings to appear **blank** or invisible.
+- **Recovery**: Open `Otaku RPDev → General → General Customization` and toggle *Enable Custom View IDs* to **Off**.
 
 ---
 
 ### Stream Size Limits vs. Missing Sources
-Located under: `Sort and Filter -> Source Resolution & File Size Filters`
+Located under: `Otaku RPDev (plugin.video.otaku.rpdev) → Sort & Filter → Source Filters`
 
 - **Settings**: `general.movie.maxGB` and `general.episode.maxGB`.
-- **Common User Error**: Setting the episode size limit too low (e.g., `1 GB`). High-bitrate 1080p anime releases (such as BDMVs or multi-audio releases from SubsPlease or Erai-raws) frequently measure 1.2 GB to 2.5 GB per episode. Setting this limit to `1 GB` will cause Otaku to filter them out and report **"No stream available"**.
+- **Common User Error**: Setting the episode size limit too low (e.g., `1 GB`). High-bitrate 1080p anime releases (BDMVs or Dual-Audio releases from SubsPlease or Erai-raws) frequently measure 1.2 GB to 2.5 GB per episode. Setting `1 GB` filters them out and reports **"No stream available"**.
 - **Safe Recommendation**: Set Episode Max Size to `0` (Unlimited) or at least `4 GB`. Set Movie Max Size to `0` or `15 GB+`.
 
 ---
 
 ### Scraper Concurrency & Timeouts
-Located under: `Scraping -> Scraper Tuning`
+Located under: `Otaku RPDev (plugin.video.otaku.rpdev) → Scraping → General Scraping`
 
 - **Settings**: `scraper.concurrency.workers` and `general.timeout`.
-- **Danger**: Setting concurrency workers to `20+` will overwhelm weak home routers and low-end Wi-Fi chips with simultaneous DNS queries and TLS handshakes, leading to dropped packets and failed scrapes.
+- **Danger**: Setting concurrency workers to `20+` can overwhelm consumer routers and streaming-stick Wi-Fi chips with simultaneous DNS queries and TLS handshakes, causing dropped packets and failed scrapes.
 - **Safe Recommendation**: Set workers between `4` and `10`. Keep timeout between `8` and `15` seconds.
 
 ---
 
 ### Data Recovery: Database Rebuild vs. Factory Reset
-Located under: `Maintenance -> Data Recovery & Factory Reset`
+Located under: `Otaku Service (service.otaku.rpdev) → Maintenance → Data Recovery & Factory Reset`
 
 - **Rebuild Database (`rebuild_database`)**:
-  - *Safe*: Resets and cleans the internal SQLite schema, cleans cache tables, and pulls a fresh copy of your watchlists from your authenticated accounts (AniList, Kitsu, MAL).
-  - *Does NOT delete*: Your account credentials, API keys, Debrid tokens, or general settings.
+  - *Safe*: Resets and cleans the internal SQLite schema, clears cache tables, and pulls a fresh copy of your watchlists from your authenticated accounts (AniList, Kitsu, MAL, Simkl).
+  - *Does NOT delete*: Account credentials, API keys, Debrid tokens, or settings.
 - **Factory Reset (`wipe_addon_data`)**:
-  - *DESTRUCTIVE*: Completely wipes the `addon_data/plugin.video.otaku.rpdev/` directory. All credentials, API tokens, history, and custom settings will be irreversibly erased. Use this only as a last resort before reinstalling.
+  - *DESTRUCTIVE*: Completely wipes add-on data across the suite. All credentials, API tokens, history, `series_overrides`, and custom settings are irreversibly erased. Export a backup first unless performing a full clean reinstall.
 
 ---
 
-## 5. Troubleshooting & Emergency Recovery
+## 7. Troubleshooting & Emergency Recovery
 
-### Issue: "No Stream Available" on Airing Shows
-1. Go to `Sort and Filter -> Source Resolution & File Size Filters`. Verify that `Max GB` limits are not set too aggressively low.
-2. Check `Accounts`. Verify that your Debrid account has an active, paid premium subscription and that its authorization token has not expired.
-3. Open `Maintenance -> Database Diagnostics` and run **Force Sync Anime Mappings DB** to ensure recent title aliases and anime ID mappings are up to date.
+### Issue: "No Stream Available" on Airing or Sequel Shows
+1. Open `Otaku RPDev → Sort & Filter → Source Filters` and confirm `Max GB` limits are not set too low.
+2. Check `Otaku RPDev → Accounts` to confirm your Debrid subscription is active and its OAuth token is valid.
+3. Open `Otaku Service → Maintenance → Database & Storage Diagnostics` and run **Force Sync Anime Mappings DB** (`sync_mappings`) to refresh both `mappings.db` and `anime_metadata.db`.
 
-### Issue: Subtitles are Garbled or Contain Strange Symbols
-1. Open `Subtitles -> Subtitle Engine`.
-2. Ensure **Detect Character Encoding (chardet)** is set to **Enabled**. This forces international subtitle tracks (e.g., Windows-1256, ISO-8859) to convert cleanly to UTF-8.
+### Issue: Subtitles are Garbled, Missing, or Out of Sync
+1. Open `Otaku Subtitles (service.subtitles.otaku.rpdev) → Subtitle Service` (reachable via `Otaku RPDev → Settings → Subtitles` or `Tools`).
+2. Confirm **Detect Character Encoding (`subtitles.use_chardet`)** is **Enabled** so legacy encodings convert cleanly to UTF-8.
+3. If an external subtitle is shifted by a fixed offset (e.g., commercial bumper difference), adjust Kodi's in-player *Subtitle offset* slider once—Otaku automatically reads your persisted `SubtitleDelay` from `MyVideos*.db` on stop/end and saves it to the show's *Series Playback Profile* for future episodes. You can also opt into `subtitles.auto_calibrate_chapters` for automatic chapter-aligned detection.
 
 ### Issue: Directory Listings are Blank or Won't Load
-1. Open `General -> General Customization`.
-2. Disable **Enable Custom View IDs**.
-3. If still blank, open `Maintenance -> Database Diagnostics` and select **Check SQLite DB Integrity** followed by **Vacuum SQLite Databases**.
+1. Open `Otaku RPDev → General → General Customization` and disable **Enable Custom View IDs** (`interface.viewidswitch`).
+2. If still blank, open `Otaku Service → Maintenance → Database & Storage Diagnostics` and run **Check SQLite DB Integrity** followed by **Vacuum SQLite Databases**.
 
 ---
 
-*Otaku-RPDev Configuration Guide — Documented and maintained for the RPDevs-Builds Project Workspace.*
-
-- **Dual Database Sync**: *Tools -> Sync Mappings* updates both `mappings.db` and `anime_metadata.db`; System Health shows a `Correlated Metadata` row (rows, aliases, synopses, external IDs). If `anime_metadata.db` is unavailable, the add-on gracefully falls back to `mappings.db`.
+*Otaku-RPDev Configuration Guide (`v6.9.7`) — Documented and maintained for the RPDevs-Builds Project Workspace.*

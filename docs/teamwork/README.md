@@ -1,6 +1,8 @@
 # Otaku-RPDev Multi-Agent `/teamwork` Operating Manual (`docs/teamwork/README.md`)
 
-Authoritative coordination protocol, role charters, workspace isolation rules, and quality gates for executing **Otaku-RPDev v6.3.0** via `/teamwork`.
+Authoritative coordination protocol, role charters, workspace isolation rules, and quality gates for executing multi-wave **Otaku-RPDev** sprints via `/teamwork`.
+
+> **Current Quad-Addon Baseline (`v6.9.7`):** `plugin.video.otaku.rpdev v6.9.7`, `service.otaku.rpdev v1.2.1`, `service.subtitles.otaku.rpdev v1.1.1`, `context.otaku.rpdev v1.0.50` · `SCHEMA_VERSION = '1.0.17'` · `521` settings (`431` plugin + `61` service + `29` subtitle across 3 `settings.xml` files) · `157` source files · `42` skin XMLs · `1,303` pytest main tests (`1,217` `unittest discover` / `1,376` AST defs) + `140` E2E tests · `76.91%` live function coverage against the `--fail-below 65` gate.
 
 ---
 
@@ -10,7 +12,7 @@ Authoritative coordination protocol, role charters, workspace isolation rules, a
 > **ONN 4K Pro (`10.13.0.16`) is a live end-user production media center.**
 > - **STRICTLY READ-ONLY LOG REVIEW ONLY** (`http://10.13.0.16:8081/tail?offset=<N>` HTTP GET or offline `--input` fixture via `scripts/audit_onn_logs.py` — zero subprocess SSH/ADB).
 > - **NEVER** push files, sideload zips, edit files in place, trigger `UpdateAddonRepos`, manipulate `Addons33.db`, or issue remote control commands to `10.13.0.16`.
-> - **Local Headless Flatpak Kodi 21 & 22 (`scripts/test_kodi_installs.py`)** is the **ONLY** runtime test bed for addon installation, UI rendering, and E2E playback verification.
+> - **Local Headless Flatpak Kodi 21 & 22 (`scripts/test_kodi_installs.py`)** is the **ONLY** runtime test bed for quad-addon installation, UI rendering, and E2E playback verification.
 
 ---
 
@@ -18,39 +20,41 @@ Authoritative coordination protocol, role charters, workspace isolation rules, a
 
 | Roster Name | Role Title | Primary Ownership | Workspace Mode |
 |---|---|---|---|
-| `coordinator` | Lead Architect & Release Integrator | Wave scheduling, cross-worker merge integration, `resources/settings.xml` + `strings.po` schema lock, `scripts/verify_all.py` (`Gate 1/2` `--fail-below 60`, `Gate 3` `--fail-below 65`), headless Kodi 21/22 E2E, local `--no-gpg-sign` staging (**no push until approval**) | `inherit` |
-| `wave1-foundation` | Wave 1 Diagnostics & QA Foundation Engineer (`M1`) | `SP-01`..`SP-03` (`SPRINT_BOARD.md` sync, `C-34`/`C-35` closure + regression tests, read-only `scripts/audit_onn_logs.py`, fast QA runner, `.pre-commit-config.yaml`, Wave-1 AST guardrails, `tests/conftest.py` repo hygiene) | `share` |
-| `wave2-hardening` | Wave 2 Codebase Hardening & Parity Engineer (`M2`) | `CR-01`..`CR-05` (studio collision cleanup, PNG optimization, SQLite WAL/RO URI parity, modal disposal & `C-06` & tri-addon docs sync, CI/release packaging parity, abort-safe `waitForAbort` & `sanitize_log`) | `share` |
-| `wave3-core` | Wave 3a Core Infrastructure Engineer (`M3a`) | `NF-04` (`AdaptiveCircuitBreaker` in `domains.py`), `NF-06` (`series_overrides` table in `SyncDatabase` `1.0.14` & profile dialog) | `share` |
-| `wave3-features` | Wave 3b Parallel Feature Engineers (`M3b`) | `NF-05` (`mappings.db` `.xz`/`.gz` + SHA-256 + `quick_check` + `.bak` rollback), `NF-01` (multi-tracker conflict engine & `scrobble_retry_queue`), `NF-08` (Cross-Watchlist Drift Auditor), `NF-02` (widget-aware `context.otaku.rpdev` quick actions), `NF-03` (filler/recap badges, binge auto-skip filler, OP/ED offset tuning), `NF-07` (Subtitle Intelligence v2) | `share` |
-| `e2e-track` | Parallel Opaque-Box E2E Track (`E2E_testing_track`) | Requirement-driven Tier 1–4 E2E suite (`TEST_INFRA.md` -> `TEST_READY.md`) | `share` |
-| `qa-verifier` | Independent Code Reviewer & E2E QA Auditor (`M4`) | Executes 5-stage `REVIEW_PROCESS.md` audit, anti-placeholder test verification (`test_suite_quality.py`), `scripts/verify_all.py --fail-below 65`, and headless Kodi 21/22 E2E signoff (`QA_SIGNOFF.md`) | `inherit` |
+| `coordinator` | Lead Architect & Release Integrator | Wave scheduling, cross-worker merge integration, 3-file `settings.xml` + `strings.po` schema lock, `scripts/verify_all.py --fail-below 65`, 4-addon headless Kodi 21/22 E2E (`scripts/test_kodi_installs.py`), local `--no-gpg-sign` staging (**no push until approval**) | `inherit` |
+| `foundation-qa` | Diagnostics & QA Foundation Engineer | Read-only ONN telemetry audit (`scripts/audit_onn_logs.py`), `docs/CONCERNS.md` triage (`C-06`, `C-11`, `C-14`, `C-34`–`C-38`), AST/lint/doc guardrails (`tests/lint/`), fast QA runner (`scripts/qa_fast.py`), repo hygiene | `share` |
+| `hardening-parity` | Codebase Hardening & Quad-Addon Parity Engineer | Asset hygiene (`scripts/optimize_addon_assets.py` + staged `oxipng`), SQLite WAL / `?mode=ro` URI parity, dual Kodi 21/22 SWIG & modal disposal sweeps, `service.otaku.rpdev` / `otaku_service` leaf isolation, CI/release packaging parity (4 ZIPs), abort-safe `waitForAbort` & `sanitize_log` | `share` |
+| `core-infra` | Core Infrastructure & Schema Engineer | `SyncDatabase` migrations (`SCHEMA_VERSION = '1.0.17'`, unconditional `_ensure_column_migrations()`), self-contained `otaku_service` leaf modules (`migration.py`, `metrics.py`, `safe_json.py`, `connectivity.py`, `circuit_breaker.py`, `sqlite_pool.py`), `control.py` 3-way settings proxy & cross-addon cache epochs | `share` |
+| `feature-workers` | Parallel Feature Engineers | Feature work packages across `plugin.video.otaku.rpdev`, `service.otaku.rpdev`, `service.subtitles.otaku.rpdev`, and `context.otaku.rpdev` with minimum 2:1 negative/edge-to-happy test quota | `share` |
+| `e2e-track` | Parallel Opaque-Box E2E Track | Requirement-driven Tier 1–4 E2E regression suites (`tests/e2e_v630/suite_*.py` via `scripts/e2e_v630_suite.py`, `140` E2E tests) | `share` |
+| `qa-verifier` | Independent Code Reviewer & E2E QA Auditor | Executes 5-stage `REVIEW_PROCESS.md` audit, anti-placeholder test verification (`test_suite_quality.py`), `scripts/verify_all.py --fail-below 65`, and 4-addon headless Kodi 21/22 E2E signoff | `inherit` |
 
 ---
 
 ## 3. Shared File Locking & Merge Protocol
 
 To prevent merge conflicts across concurrent workers:
-1. **`resources/settings.xml` & `resources/language/resource.language.en_gb/strings.po`**:
-   - Workers propose new setting IDs and unused string IDs strictly within Kodi's **`#30000`–`#30999`** add-on range (`#31000+` is reserved for skins and rejected by `test_settings_schema_and_code_references.py`), validating immediately with `python3 -m unittest tests/unit/test_settings_schema_and_code_references.py tests/unit/test_clean_settings.py tests/unit/test_all_settings_outcomes.py -v`.
-2. **Quota & In-Session Fallback**:
+1. **3-File `settings.xml` (`plugin`, `service`, `subtitles`) & `strings.po`**:
+   - Workers propose new setting IDs across the 3 `settings.xml` manifests (`plugin.video.otaku.rpdev`, `service.otaku.rpdev`, `service.subtitles.otaku.rpdev`; `521` settings total) and unused string IDs strictly within Kodi's **`#30000`–`#30999`** add-on range (`#31000+` is reserved for skins and rejected by `test_settings_schema_and_code_references.py`), validating immediately with `python3 -m pytest tests/unit/test_settings_schema_and_code_references.py tests/unit/test_clean_settings.py tests/unit/test_all_settings_outcomes.py tests/unit/test_service_addon_split.py tests/unit/test_subtitle_settings_split.py -v`.
+2. **`service.otaku.rpdev` & `otaku_service` Leaf Isolation**:
+   - The 6 leaf modules under `service.otaku.rpdev/resources/lib/otaku_service/` (`migration.py`, `metrics.py`, `safe_json.py`, `connectivity.py`, `circuit_breaker.py`, `sqlite_pool.py`) must maintain **zero** imports from `plugin.video.otaku.rpdev` (`resources.*`), and both `service.otaku.rpdev/addon.xml` and `service.subtitles.otaku.rpdev/addon.xml` must maintain zero intra-Otaku `<requires>` dependencies (enforced by `test_otaku_service_leaf_modules_zero_plugin_imports` and `test_zero_circular_addon_dependencies` in `tests/lint/test_ast_integrity.py`).
+3. **`resources/lib/ui/database.py` & `resources/lib/ui/database_sync.py`**:
+   - Core schema additions (`SCHEMA_VERSION = '1.0.17'`, idempotent `_create_all_tables()` + unconditional `_ensure_column_migrations()` via `PRAGMA table_info`) land in the core infrastructure wave before dependent feature waves build on top of the updated schema.
+4. **Quota & In-Session Fallback**:
    - If spawning `/teamwork` sub-sessions hits `429 RESOURCE_EXHAUSTED` or the user asks for in-session execution, execute all remaining synthesis, Stage 3 adversarial checks, and verification gates directly in the main session without sub-sessions.
-2. **`resources/lib/ui/database.py` & `resources/lib/ui/database_sync.py`**:
-   - Wave 3a (`M3a`) lands schema additions (`series_overrides`, `SCHEMA_VERSION = '1.0.14'`) first; Wave 3b (`M3b`) adds `scrobble_retry_queue` on top of the updated schema.
-3. **`AGENTS.md` Context Budget (`< 22,000` bytes)**:
-   - Only `coordinator` or `wave2-hardening` (`CR-03`) edits `AGENTS.md`, immediately running `python3 -m unittest tests.lint.test_docs_and_customizations` to verify the byte count stays strictly `< 22,000` bytes.
-4. **Git Commit Invariant**:
+5. **`AGENTS.md` Context Budget (`< 22,000` bytes)**:
+   - Route `AGENTS.md` edits through `coordinator` (or a dedicated documentation worker), immediately running `python3 -m pytest tests/lint/test_docs_and_customizations.py -v` to verify the byte count stays strictly `< 22,000` bytes and all relative Markdown links resolve.
+6. **Git Commit Invariant**:
    - Every commit across all workers must pass `--no-gpg-sign` (`git commit --no-gpg-sign -m "..."`), and commits/tags are staged locally only — never pushed until final user approval.
 
 ---
 
 ## 4. Directory Index (`docs/teamwork/`)
 
-- [SPRINT_BOARD.md](SPRINT_BOARD.md): Master prioritized task ledger (`SP-01`–`SP-03`, `CR-01`–`CR-05`, `NF-01`–`NF-08`, `E2E-Track`, `QA-01`, `C-34`, `C-35`).
+- [SPRINT_BOARD.md](SPRINT_BOARD.md): Living `v6.9.7` quad-addon baseline status and archived completed `v6.3.0` sprint ledger.
 - [REVIEW_PROCESS.md](REVIEW_PROCESS.md): 5-stage structured code review checklist enforced before any task moves to `DONE`.
-- [TESTING_PROCESS.md](TESTING_PROCESS.md): 4-tier QA verification pipeline (local unit/lint -> `verify_all.py` -> headless Kodi 21/22 E2E -> post-release passive read-only `10.13.0.16` log audit).
+- [TESTING_PROCESS.md](TESTING_PROCESS.md): 4-tier QA verification pipeline (local pytest/lint -> `verify_all.py --fail-below 65` -> 4-addon headless Kodi 21/22 E2E -> post-release passive read-only `10.13.0.16` log audit).
 - [templates/SPRINT_CYCLE_TEMPLATE.md](templates/SPRINT_CYCLE_TEMPLATE.md): Reusable template for future sprint cycles.
 - [templates/ADR_TEMPLATE.md](templates/ADR_TEMPLATE.md): Architecture Decision Record template.
-- [sprints/v6.3.0/SPRINT_CHARTER.md](sprints/v6.3.0/SPRINT_CHARTER.md): Charter, scope, and architectural boundaries for `v6.3.0`.
-- [sprints/v6.3.0/TASKS.md](sprints/v6.3.0/TASKS.md): File-level implementation checklist and test mapping for `v6.3.0`.
-- [sprints/v6.3.0/QA_SIGNOFF.md](sprints/v6.3.0/QA_SIGNOFF.md): Pre-release verification ledger and signoff checklist for `v6.3.0`.
+- [sprints/v6.3.0/SPRINT_CHARTER.md](sprints/v6.3.0/SPRINT_CHARTER.md): Archived charter, scope, and architectural boundaries for completed sprint `v6.3.0`.
+- [sprints/v6.3.0/TASKS.md](sprints/v6.3.0/TASKS.md): Archived file-level implementation checklist and test mapping for `v6.3.0`.
+- [sprints/v6.3.0/QA_SIGNOFF.md](sprints/v6.3.0/QA_SIGNOFF.md): Archived pre-release verification ledger and signoff checklist for `v6.3.0`.

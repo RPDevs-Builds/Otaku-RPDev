@@ -18,14 +18,17 @@ Execute all operations inside `/mnt/sharedroot/projects/RPDevs-Builds/Otaku-RPDe
 
 ## 2. Mandatory Stage 3 Adversarial Claim-to-Code Closure Audit
 Never accept self-reported completion at face value before release or sign-off. Run an independent adversarial trace checking:
-1. **Live Call-Site Wiring**: Confirm helpers are wired into production callers (e.g., `scrobble_retry_queue` replay inside `service.py`, `episode_offset` isolated to `MetaBrowser.get_sources()` away from `canonical_episode` scrobbling, `watchlist_drift_auditor` dry-run count + `yesno_dialog` gate).
-2. **Column-Level Schema Idempotency**: Verify `SyncDatabase._create_all_tables()` invokes `_ensure_column_migrations()` (`PRAGMA table_info`) unconditionally on startup regardless of `SCHEMA_VERSION` equality.
-3. **Settings & Profile Round-Trip**: Confirm every new setting is within `#30000`–`#30999`, consumed in runtime code, and serialized/restored alongside `series_overrides` in `settings_manager.py`.
-4. **Dry-Run Release ZIP & Concern Taxonomy Check**: Verify dry-run built ZIPs across all 3 add-ons strip `tests/`, `docs/`, `teamwork/`, `__pycache__/`, and `scratch/`, contain `0` case collisions, and `CONCERN_PATTERNS` in `scripts/audit_onn_logs.py` matches `docs/CONCERNS.md`.
+1. **Live Call-Site Wiring**: Confirm helpers are wired into production callers (e.g., `scrobble_retry_queue` replay inside `service.otaku.rpdev` / `otaku_service.daemon`, `episode_offset` isolated to `MetaBrowser.get_sources()` away from `canonical_episode` scrobbling, `watchlist_drift_auditor` dry-run count + `yesno_dialog` gate).
+2. **Column-Level Schema Idempotency**: Verify `SyncDatabase._create_all_tables()` (`SCHEMA_VERSION = '1.0.17'`) invokes `_ensure_column_migrations()` (`PRAGMA table_info`) unconditionally on startup regardless of `SCHEMA_VERSION` equality.
+3. **3-File Settings & Profile Round-Trip**: Confirm all `521` settings across the 3 `settings.xml` manifests (`431` plugin + `61` service + `29` subtitle) stay within `#30000`–`#30999`, route cleanly via `control._settings_target`, and serialize/restore alongside `series_overrides` in `settings_manager.py`.
+4. **Quad-Addon Dry-Run Release ZIP, `otaku_service` Leaf Isolation & Concern Taxonomy Check**:
+   - Verify dry-run built ZIPs across **all 4 add-ons** (`plugin.video.otaku.rpdev`, `service.otaku.rpdev`, `context.otaku.rpdev`, `service.subtitles.otaku.rpdev`, matching staged `oxipng` via `scripts/optimize_addon_assets.py --apply` in `release.yml`) strip `tests/`, `docs/`, `teamwork/`, `__pycache__/`, and `scratch/` (plus `scripts/` in `context.otaku.rpdev`) and contain `0` case collisions.
+   - Verify **acyclic quad-addon manifests** (`test_zero_circular_addon_dependencies`) and **`otaku_service` leaf isolation** (`test_otaku_service_leaf_modules_zero_plugin_imports`: zero `resources.*` / `plugin.video.otaku.rpdev` imports in `migration.py`, `metrics.py`, `safe_json.py`, `connectivity.py`, `circuit_breaker.py`, `sqlite_pool.py`).
+   - Verify `CONCERN_PATTERNS` (`C-06`, `C-11`, `C-14`, `C-34`–`C-38`) in `scripts/audit_onn_logs.py` match `docs/CONCERNS.md`.
 5. **Negative/Edge Quota (2:1)**: Ensure every `NF-*` package has at least 2 negative/edge tests per happy-path test.
 
 ## 3. Post-Release `/learn` Synthesis Loop
-1. Extract live ground truth first (addon manifests, `settings.xml`, `strings.po`, `ALL_SERVICES`, `verify_all.py`, CI workflows, test output).
+1. Extract live ground truth first (all 4 `addon.xml` manifests, 3 `settings.xml` files, `strings.po`, `ALL_SERVICES`, `verify_all.py`, CI workflows, test output).
 2. Encode newly discovered bugs or drift patterns directly into executable `tests/lint/` checks (`test_ast_integrity.py`, `test_docs_and_customizations.py`) rather than prose alone.
 3. Sync docs (`AGENTS.md < 22,000` bytes, `docs/*.md`, `CHANGEREPORT.md`, `docs/teamwork/*`) and `.agents/skills/*/SKILL.md`.
 4. Verify with `scripts/qa_fast.py`, `scripts/verify_all.py --fail-below 65 --verbose`, and `scripts/e2e_v630_suite.py`.

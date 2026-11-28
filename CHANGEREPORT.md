@@ -2,9 +2,9 @@
 
 **Document:** `./CHANGEREPORT.md`  
 **Reference Baseline:** Upstream [`https://github.com/Goldenfreddy0703/Otaku`](https://github.com/Goldenfreddy0703/Otaku) (v5.3.4 Release)  
-**Target Milestone:** `plugin.video.otaku.rpdev` v5.9.14 $\longrightarrow$ **v6.0.0 Major Milestone**  
+**Target Milestones:** `plugin.video.otaku.rpdev` v5.9.14 $\longrightarrow$ **v6.0.0** (original report), extended through **`v6.9.7` Quad-Addon Suite** (Sections 5–6)  
 **Repository Branch:** `main`  
-**Date of Audit:** November 2, 2026  
+**Last Updated:** November 28, 2026  
 
 ---
 
@@ -271,4 +271,19 @@ Since `v6.0.0`, the codebase expanded across three major hardening waves (`v6.2.
 | **Memory, SQLite `mmap_size=0`, Watchlists & `mappings.db`** | `mmap` enabled everywhere; unbatched retries | Low-RAM/32-bit `PRAGMA mmap_size = 0` across **both** RW and RO (`info.db`, `mappings.db`) pools + passive shutdown WAL checkpoint (`C-37`), `AdaptiveCircuitBreaker` across all 5 provider classes (`domains.py`), `scrobble_retry_queue` drained in `service.py`, 3 conflict policies, `watchlist_drift_auditor` dry-run confirmation, `.xz`/`.gz` + `.bak` rollback for `mappings.db` | `NF-01`, `NF-04`, `NF-05`, `NF-08`, `C-37`, `P32-01` |
 | **Asset Hygiene & Verification Gate** | 512 tests; ~60% coverage; duplicate studio PNGs | **1,080+ `unittest` + 130+ `e2e_v630_suite.py` tests** (`>= 65%` PEP 669 single-pass coverage gate), **494** deduplicated & compressed studio PNGs/style (`0` case/slug/SHA collisions), `news.txt` `<=32`-char dividers, headless Kodi 21/22 E2E | `CR-01`..`CR-05`, `SP-03`, `QA-01`, `P32-03` |
 
-*Report compiled and validated by Antigravity — updated for `v6.3.2` on November 21, 2026.*
+---
+
+## 6. `v6.3.3 -> v6.9.7` Quad-Addon, Subtitles, Kodi 22 & Production Hardening Addendum
+
+Between `v6.3.3` and **`v6.9.7`**, Otaku-RPDev completed its transition to an acyclic **quad-addon** architecture, integrated dual-DB offline metadata, shipped 8-provider anime subtitles with timing calibration and HLS render nudges, and closed live Kodi 22 ONN device defects:
+
+| Subsystem | `v6.3.2` Baseline | `v6.9.7` Verified State | Releases |
+| :--- | :--- | :--- | :--- |
+| **Quad-Addon Suite & Settings Split** | Tri-addon (`plugin`, `context`, `subtitles`); 12 settings categories in `plugin` | **4 acyclic add-ons**: `plugin.video.otaku.rpdev v6.9.7` (145 `.py`, 10 cats / 431 settings), `service.otaku.rpdev v1.2.1` (10 `.py`, `otaku_service` leaf libs, 3 cats / 61 settings, `AddonManager` upgrade wait + `release_kodi_proxies()`), `service.subtitles.otaku.rpdev v1.1.1` (2 cats / 29 settings), `context.otaku.rpdev v1.0.50` (18 context actions, 494 studio PNGs/style). **521** total settings with pre-prune raw-XML migration and unified v2 tri-profile backup/restore. | `v6.7.0`, `v6.8.0`, `v6.9.0`, `v6.9.2` |
+| **Offline `Otaku-Mapping-DB v2.8` Dual-DB** | Single `mappings.db` v2.0 | Nightly LZMA + SHA-256 sync of **`mappings.db`** (`anime`, `tvdb_rules`, `anime_aliases`, `franchise_links`, `schedule_ids`, `filler_ranges`, `anime_fts`) + **`anime_metadata.db`** (102k+ aliases, 20k+ synopses, `metadata_fts`), offline Year/Season/Format browsing, finale Ep 1 sequel queueing (`smartplay.continue_sequel`), and `resolve_mappings_with_fallback()`. | `v6.3.3`–`v6.3.9`, `v6.4.3` |
+| **8-Provider Subtitles, Timing Sync & HLS Nudge** | 6 providers; `MAX_AUTO_ATTEMPTS=6`; no chapter calibration | **8 providers** (+ `Jimaku`, `AnimeTosho`), `client.bypass_connectivity_gate()`, `S1E21+` multi-season matching, non-pack-first ranking (`MAX_AUTO_ATTEMPTS=10`, `MAX_PACK_ATTEMPTS=3`), 23.976→25fps PAL rescaling (`>1.03x` guard), chapter-aligned OP/ED calibration (`sub_offset_ms`), RO Kodi `MyVideos*.db` `SubtitleDelay` persistence, and immediate HLS `-0.25s` micro-seek nudge on manual download. | `v6.4.4`–`v6.4.7`, `v6.5.0`, `v6.6.0`–`v6.6.4`, `v6.9.1`–`v6.9.3` |
+| **Series Profiles, Release Groups & Filler Auto-Skip** | 9-row `series_overrides` (`SCHEMA_VERSION='1.0.14'`); no group pinning | **11-row** `series_profile.xml` (`SCHEMA_VERSION='1.0.17'`, **42** 1080i skin XMLs) with multi-select Preferred & Excluded Release Groups (40 curated groups + global `Sort & Filter` tie-breaking), strict Series Profile precedence with safe 0-match fallbacks, `[CANON]`/`[MIXED]`/`[FILLER]`/`[RECAP]` badges, shared `_load_merged_filler_map()` + `_get_next_playable_episode()`, Kodi `autoplaynextitem` playlist replacement (`_ensure_otaku_playlist()`), and `_safe_seek_time()` EOF guard. | `v6.4.0`–`v6.4.10`, `v6.6.0`–`v6.6.1`, `v6.9.4`–`v6.9.6` |
+| **Failover, Kodi 22 Piers & Memory/Scraper Guards** | No mid-stream failover; static `900/2600 MB` watermark | `NF-11` 4-reason failover (`<85%` EOF, 30s `stagnant_cycles >= 6` buffer stall with 0-backup guard), `NF-14` `Player.GetChapters` + AniSkip/IntroDB scene jump, `NF-15` AniChart inline trailers, `NF-16` standby/CEC throttling, `NF-17` Debrid Quota Guard (`ensure_cloud_capacity()` across RD/PM/TB/AD) & lazy probe (7 debrid/usenet providers / 10 modules), 15s `ConnectivityGate`, `LatencyGrace`, AnimePahe 900s mirror + `translate.goog` + FlareSolverr fallback, 3 GB+ `MemoryWatermarkGuard` scaling (`1152 MB` RSS / `3400 MB` VmSize), and Skin Shortcuts modal protection. | `v6.4.0`–`v6.4.2`, `v6.5.0`, `v6.6.0`, `v6.9.1`–`v6.9.3` |
+| **Testing, Coverage & Release Pipeline** | 1,080+ unittest + 130+ E2E (`145` files) | **`1,303` pytest main tests** (`1,217` unittest / `1,376` AST defs) + **`140` E2E tests** across **`157/157` source modules** (`2,395` functions, **`76.91%`** live coverage vs `--fail-below 65`), `pytest`/Hypothesis/Freezegun/Benchmark suite, 4-ZIP release pipeline with staged `oxipng`, and full `v6.9.7` quad-addon documentation parity. | `v6.5.0`, `v6.9.7` |
+
+*Report compiled and validated by Antigravity — updated for `v6.9.7` on November 28, 2026.*

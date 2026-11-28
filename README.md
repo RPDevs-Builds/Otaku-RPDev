@@ -3,11 +3,11 @@
 [![Kodi version](https://img.shields.io/badge/Kodi-20%20(Nexus)%20%7C%2021%20(Omega)%20%7C%2022%20(Piers%20RC)-blue?style=for-the-badge&logo=kodi)](https://kodi.tv/)
 [![Python versions](https://img.shields.io/badge/Python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue?style=for-the-badge&logo=python)](https://python.org/)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-yellow.svg?style=for-the-badge)](https://opensource.org/licenses/GPL-3.0)
-[![Test Suite](https://img.shields.io/badge/Tests-1076%2B%20Passing-brightgreen?style=for-the-badge&logo=checkmarx)](https://github.com/RPDevs-Builds/Otaku-RPDev/actions)
+[![Test Suite](https://img.shields.io/badge/Tests-1303%2B%20Passing-brightgreen?style=for-the-badge&logo=checkmarx)](https://github.com/RPDevs-Builds/Otaku-RPDev/actions)
 [![CDN Repository](https://img.shields.io/badge/CDN-kodi.repo.iamrp.dev-blueviolet?style=for-the-badge)](https://kodi.repo.iamrp.dev/)
 [![Original Project](https://img.shields.io/badge/Forked%20From-Goldenfreddy0703%2FOtaku-orange?style=for-the-badge&logo=github)](https://github.com/Goldenfreddy0703/Otaku)
 
-A hardened, high-performance, and resilient distribution of **Otaku** for Kodi, maintained by **RPDevs**. Engineered for living-room streaming with multi-Debrid auto-failover, cloud VFS browsing, in-process stream decryption, zero-fragmentation memory management, Kodi 22 (Piers RC) readiness with universal backward compatibility (Kodi 20 & 21), and 100% automated test coverage across all subsystems.
+A hardened, high-performance, and resilient **quad-addon** distribution of **Otaku** for Kodi, maintained by **RPDevs**. Engineered for living-room streaming with Zero-Wait binge pre-caching, multi-Debrid mid-stream auto-failover, per-series playback override profiles, an 8-provider native anime subtitle engine with chapter-aligned timing calibration, offline dual-DB metadata (`Otaku-Mapping-DB v2.8`), hardware-scaled 32-bit ARM memory guards, Kodi 22 (Piers RC) readiness with universal backward compatibility (Kodi 20 & 21), and **1,303+ automated main tests + 140 E2E tests** across all 157 source modules.
 
 ---
 
@@ -29,9 +29,9 @@ I originally set out with a very modest, well-mannered plan: clone upstream [Gol
 
 Then things took a turn.
 
-One small patch led to fixing an unhandled exception. That led to noticing that video hoster streams required external dependencies, so I wrote a native in-process Python decryptor. That led to noticing memory leaks on Android TV boxes, so I hooked C-level `malloc_trim` into the player lifecycle. That led to database lockups, so I gutted legacy Python pickle serialization in favor of SQLite WAL and atomic persistence. Then scraper thread storms were locking up the UI, so I introduced cooperative cancellation tokens and circuit breakers. Next came Kodi 22 (Piers RC) strict setting enforcement, requiring full schema declarations for all internal settings to prevent C++ exceptions. Before I knew it, I had overhauled the routing engine, decoupled 1,500+ functions, built an automated 412+ test mock harness, and engineered an interactive cache maintenance GUI.
+One small patch led to fixing an unhandled exception. That led to noticing that video hoster streams required external dependencies, so I wrote a native in-process Python decryptor. That led to noticing memory leaks on Android TV boxes, so I hooked C-level `malloc_trim` and hardware-scaled 32-bit memory guards into the player and service lifecycle. That led to database lockups, so I gutted legacy Python pickle serialization in favor of SQLite WAL and atomic persistence. Then scraper thread storms were locking up the UI, so I introduced cooperative cancellation tokens, a 15-second DNS gate, and adaptive circuit breakers. Next came Kodi 22 (Piers RC) strict setting enforcement, requiring full schema declarations for all 521 settings across a decoupled quad-addon suite. Before I knew it, I had overhauled the routing engine, extracted dedicated background and subtitle services, integrated offline dual-DB anime metadata, built a 1,440+ test hermetic CI suite with dual headless Kodi 21/22 verification, and engineered 42 custom 1080i WindowXML skins.
 
-At this point, submitting an upstream pull request would probably melt GitHub's diff engine. 
+At this point, submitting an upstream pull request would probably melt GitHub's diff engine.
 
 So this is now my personal sovereign distribution of Otaku—maintained with obsessive attention to stability, packaged cleanly, and distributed directly from my personal repository at [`https://kodi.repo.iamrp.dev/`](https://kodi.repo.iamrp.dev/).
 
@@ -41,36 +41,33 @@ So this is now my personal sovereign distribution of Otaku—maintained with obs
 
 Otaku RPDev is developed against the latest **Kodi 22 (Piers) Release Candidates** while maintaining 100% backwards compatibility with **Kodi 21 (Omega)** and **Kodi 20 (Nexus)**:
 
-1. **Strict Setting Type Declaration**:
-   - Kodi 22 introduces strict runtime type-checking for add-on settings, throwing fatal C++ `EXCEPTION: Invalid setting type` errors whenever an add-on queries or writes a setting not declared in `settings.xml`.
-   - All hidden and dynamic settings (including `dub.etag`, `mappings.etag`, `mappings.last_modified`, `verify_ssl`, `last_played_source`, `last_watched_series`, and `smartplay.prefer_same_embed`) are fully typed and registered in `resources/settings.xml`.
-2. **`xbmc.python` 3.0.1 Standard Compliance**:
-   - Avoids deprecated or dropped Kodi C++ symbols and enforces safe Python 3.11–3.14 standard library patterns.
-   - Robust `ListItem` allocation, `VideoInfoTag` properties, and clean window property isolation.
-3. **SWIG Memory Leak Elimination (`SwigDirector_WindowXMLDialog`)**:
-   - Kodi's Python invoker SWIG layer can leak window dialog instances when circular bound-method callbacks are retained.
-   - Otaku RPDev explicitly registers and unbinds modal dialog instances on close/shutdown, eliminating `SwigDirector_WindowXMLDialog` warnings during playback and exit.
-4. **Cross-Session Settings & Home Window Persistence**:
-   - Leverages `homeWindow` properties backed by an in-memory dictionary cache to persist playback continuity (`last_played_source`, `last_watched_series`) across ephemeral Python invoker instances without redundant disk I/O.
+1. **Strict Setting Type Declaration (521 Settings Across 3 Manifests)**:
+   - Kodi 22 throws fatal C++ `EXCEPTION: Invalid setting type` errors whenever an add-on reads or writes an undeclared setting.
+   - All 521 settings (including internal `<level>4</level>` sync/etag keys) are declared with strict types across `plugin.video.otaku.rpdev` (431), `service.otaku.rpdev` (61), and `service.subtitles.otaku.rpdev` (29), verified by AST schema & consumer-outcome linters.
+2. **Native Kodi 22 Integrations (`hasattr`-Guarded with Kodi 20/21 Fallbacks)**:
+   - `InfoTagVideo` typed setters (`setOriginalLanguage`, `setTagLine`, `setSeasonPlot`, `setAvailableFanart`, `setHdrType` for DV/HDR10/HLG badges), `Player.GetChapters` demuxer chapter skipping & Scene Jump Picker (`NF-14`), AniChart `ControlVideoWindow` inline muted trailers (`NF-15`), Standby & CEC background throttling (`NF-16`), and Android TV deep links (`@Route('deeplink/*')`).
+3. **Kodi 22 External Subtitle VFS & SWIG Lifecycle Hygiene**:
+   - Byte-0 BOM stripping, `CDVDFactorySubtitle`-aligned cue validation, `xbmcvfs.rename()` atomic VFS cache registration (`g_directoryCache`), `inputstream.adaptive` HLS `-0.25s` render nudge, and explicit `SwigDirector_WindowXMLDialog` / SWIG proxy teardown (`control.release_kodi_proxies()`).
+4. **Python 3.11–3.14 Clean Runtime**:
+   - Zero PEP 594 removed stdlib imports, modern `ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)` TLS contexts, strict project warnings-as-errors in CI, and Skin Shortcuts modal dialog protection in `control.draw_items()`.
 
 ---
 
-## ⏱️ Zero-Wait Binge Architecture: Saving Hours Every Year
+## ⏱️ Zero-Wait Binge Architecture
 
-The crown jewel of Otaku RPDev is the speed at which you can binge anime from your couch without staring at scraping progress bars:
+Otaku RPDev eliminates waiting between episodes on living-room streaming devices:
 
-- **Fast-Path Background Pre-Caching (v5.6.0)**: While watching an episode, a quiet background worker scrapes and resolves results for the upcoming episode at 70% playback progress. In v5.6.0, whole-episode sorted sources are cached in local SQLite storage with a 4-hour TTL. When the next episode begins, `MetaBrowser` uses **Fast-Path 2** to instantly return the pre-cached stream—bypassing the scraping dialog entirely and eliminating 45-second UI freezes caused by unresponsive scrapers.
-- **SmartPlay Web Embed Continuity (v5.6.0)**: When watching via web embed providers (Anikoto/MegaPlay, AnimePahe, HiAnime), `smartplay.prefer_same_embed` automatically retains your selected provider and audio language (Sub vs. Dub) across episodes. SmartPlay reorders matching sources to index 0 and resolves seamlessly without prompting for manual source selection.
-- **Season Pack Fast-Path**: If your previous episode resolved from a cached season pack (torrent or debrid cloud), subsequent episodes skip provider scraping completely and resolve the next episode file within milliseconds.
-- **Multi-Tier Source & Debrid Hash Caching**: Scraped torrents, embed links, season pack file listings, and cached Debrid availability hashes are stored in local SQLite cache. Selecting an episode you've browsed or re-watching a season starts instantly.
-- **SQL-Level Watchlist Pagification**: Rather than loading massive watchlists of 1,000+ shows into Python memory on every click, watchlists (AniList, MyAnimeList, Kitsu, Simkl) are sliced and paginated directly at the database engine level with instant "Next Up" derivation.
-- **SQLite MMAP & WAL Persistence**: Memory-mapped I/O and Write-Ahead Logging eliminate database lockups and disk bottlenecks, shaving off 10–20 seconds per episode that easily adds up to hours of saved time across a year of viewing.
+- **70% Background Pre-Scrape & Zero-Wait Handoff**: At 70% playback progress, a memory-aware background worker pre-scrapes the next **non-filler** playable episode (`_get_next_playable_episode()`) and silently pre-resolves the top candidate (`resolve_silent()`, pruning dead lead links). Episode transitions start immediately with zero scraping dialogs.
+- **Kodi Autoplay-Next Filler Skip Parity**: Even when Kodi's built-in *"Play next video automatically"* (`videoplayer.autoplaynextitem`) pre-populates `PLAYLIST_VIDEO` with unfiltered directory items, `WatchlistPlayer._ensure_otaku_playlist()` trims trailing entries via `Playlist.Remove` JSON-RPC and rebuilds the queue with Series Playback Profile / global filler-skipping (`[CANON]`, `[MIXED]`, `[FILLER]`, `[RECAP]`) applied.
+- **SmartPlay Continuity & Per-Series Precedence**: `SeriesProfileDialog` (`series_overrides`, 11 rows) overrides global audio, subtitle, provider, multi-select release-group pinning/exclusions, filler skip mode, chapter calibration/subtitle offset, OP/ED offsets, and scraper-only `episode_offset`—taking top precedence over global/SmartPlay defaults while falling back safely when an override yields 0 sources.
+- **Mid-Stream Auto-Failover (`NF-11`) & Adaptive Latency Grace**: Detects startup errors, CURL-56 drops, premature EOF (`< 85%`), and 30s buffer stalls (`stagnant_cycles >= 6`), automatically reconnecting to the next healthy debrid/embed candidate with auto-resume.
+- **Offline Dual-DB Metadata (`Otaku-Mapping-DB v2.8`)**: Nightly LZMA-compressed + SHA-256-verified sync of `mappings.db` (IDs, `tvdb_rules`, `filler_ranges`, `franchise_links`, `schedule_ids`) and `anime_metadata.db` (102k+ aliases, 20k+ synopses, native titles, trailers, FTS5 search) powers instant offline browse, year/season filtering, watch-order trees, and alias injection.
 
 ---
 
 ## 📥 Installation & Automatic Updates
 
-To receive automatic over-the-air updates, install via the official **RPDevs Kodi Repository**:
+To receive automatic over-the-air updates across all four add-ons, install via the official **RPDevs Kodi Repository**:
 
 ### Quick Setup via Kodi File Manager
 1. Launch **Kodi**, navigate to **Settings (Gear Icon) → File Manager → Add source**.
@@ -80,73 +77,33 @@ To receive automatic over-the-air updates, install via the official **RPDevs Kod
    ```
 3. Enter a name for the media source (e.g., `RPDev Repo`) and click **OK**.
 4. Go back to Kodi Home, navigate to **Settings → Add-ons → Install from zip file**.
-5. Select `RPDev Repo` and click **`repository.rpdevs-1.0.2.zip`**.
+5. Select `RPDev Repo` and click **`repository.rpdevs-1.0.4.zip`**.
 6. Once the repository add-on installs, navigate to:
    **Install from repository → RPDevs Add-on Repository → Video add-ons → Otaku RPDev → Install**.
 
-All future updates (including scraper hotfixes and performance enhancements) will download automatically through Kodi's standard add-on update cycle.
+Kodi will automatically install all four companion add-ons (`plugin.video.otaku.rpdev`, `service.otaku.rpdev`, `service.subtitles.otaku.rpdev`, and `context.otaku.rpdev`) and keep them updated through Kodi's standard add-on update cycle.
 
 ---
 
-## 🧩 Tri-Addon Ecosystem (`v6.3.2`)
+## 🧩 Quad-Addon Ecosystem (`v6.9.7`)
 
-- **`plugin.video.otaku.rpdev` (`v6.3.2`)**: Primary video add-on with Zero-Wait binge pre-caching, SmartPlay embed continuity, Multi-Debrid auto-failover, native in-process stream decryption, per-series override profiles (`series_overrides`), multi-tracker conflict resolution + 429 retry queue, and `AdaptiveCircuitBreaker`.
-- **`context.otaku.rpdev` (`v1.0.47`)**: Standalone acyclic context menu add-on with widget `mal_id` resolution, clean non-Otaku `videodb://` safety, *Inspect ID Mappings* (`inspectmappings`), *Series Playback Profile* (`seriesprofile`), *Manual Subtitle Search* (`manualsubtitles`), and **494** deduplicated studio logos per style (`coloured` / `white`).
-- **`service.subtitles.otaku.rpdev` (`v1.0.3`)**: Native Kodi `xbmc.subtitle.module` service bridging Kodi VideoOSD Download Subtitles to Otaku RPDev's 6-provider subtitle engine (`OpenSubtitles`, `SubDL`, `SubSource`, `Podnadpisi`, `BSPlayer`, `Addic7ed`) with ASS-safe SDH tag stripping and Signs-only auto-upgrade.
+Otaku RPDev is structured as a strictly acyclic **quad-addon DAG** (enforced by AST lint):
+
+- **`plugin.video.otaku.rpdev` (`v6.9.7`)**: Primary video add-on (`145` Python modules, `42` 1080i `WindowXML` templates, `10` settings categories / `431` settings) powering Zero-Wait binge playback, 17 scraper modules, 7 debrid/usenet providers (`NF-17` quota guard + opt-in lazy probe), `NF-11` mid-stream failover, `NF-14` scene markers, 11-row `SeriesProfileDialog`, multi-tracker watchlists, and offline `Otaku-Mapping-DB v2.8` browsing.
+- **`service.otaku.rpdev` (`v1.2.1`)**: Companion `xbmc.service` background daemon + shared `xbmc.python.module` (`otaku_service` zero-plugin-dependency leaf infrastructure: `metrics`, `safe_json`, `connectivity`, `circuit_breaker`, `sqlite_pool`, `migration`, `sync`, `daemon`) owning `3` settings categories (`Cache & Database`, `Maintenance`, `Solvers, Network & Debug` — `61` settings), 15-minute OAuth/scrobble retry replay, daily dual-DB mapping sync, `NF-16` standby throttling, `C-37` hardware-scaled memory guards, and `<2s` passive WAL checkpoint teardown.
+- **`service.subtitles.otaku.rpdev` (`v1.1.1`)**: Native Kodi `xbmc.subtitle.module` service bridging Kodi VideoOSD to Otaku's **8-provider** anime subtitle engine (`OpenSubtitles`, `SubDL`, `SubSource`, `Podnadpisi`, `BSPlayer`, `Addic7ed`, `Jimaku`, `AnimeTosho`), owning `2` settings categories (`Subtitle Service`, `Subtitle Providers` — `29` settings), non-pack-first ranking (`MAX_AUTO_ATTEMPTS = 10`, `MAX_PACK_ATTEMPTS = 3`), ASS-safe SDH tag stripping, 25fps PAL rescaling, chapter-aligned calibration + read-only `MyVideos*.db` `SubtitleDelay` persistence, and immediate HLS `-0.25s` micro-seek rendering.
+- **`context.otaku.rpdev` (`v1.0.50`)**: Standalone widget-aware context menu add-on (`18` context actions via single `default.py` dispatcher) with widget `mal_id` resolution, non-Otaku `videodb://` safety, *Series Playback Profile*, *Inspect ID Mappings*, *Manual Subtitle Search*, read-only `info.db` API keys, and **494** deduplicated studio logos per style (`coloured` / `white`) + 21 genre icons.
 
 ---
 
-## ⚡ What Changed Since Upstream v5.3.4?
+## ⚡ Key Engineering Pillars Since Upstream `v5.3.4`
 
-Every single subsystem has been audited, benchmarked, hardened, and expanded:
-
-### 1. ⚡ Fast-Path Pre-Scrape Caching & SmartPlay Continuity (v5.6.0)
-- **Whole-Episode Pre-Cache Storage**: Added `set_episode_sources` and `get_episode_sources` with 4-hour validity in `database.py`. Background pre-scraping at 70% playback persists the entire sorted source pool.
-- **MetaBrowser Fast-Path 2**: When starting an episode that was pre-scraped, `MetaBrowser.get_sources` immediately returns the cached sources without displaying `get_sources.xml` or re-running failing scrapers.
-- **Embed Continuity (`smartplay.prefer_same_embed`)**: Implemented provider and audio language preservation in `sortSources` and `resolver.reorder_sources`. Persists structured `provider + " " + info` signatures in `last_played_source`, allowing hands-free binge watching on embed providers like Anikoto/MegaPlay.
-- **Anikoto Scraper Hardening**: Multi-tier metadata fallback (`shows_meta`, `episodes`, synthetic ID) prevents scraping aborts when show records are not yet pre-warmed. Elevated scraper logging to `info` level for transparent diagnostics.
-
-### 2. 🛡️ Kodi 22 (Piers RC) Compatibility & Settings Safety (v5.5.22)
-- **Strict Settings Declarations**: Explicitly declared `dub.etag`, `mappings.etag`, and `mappings.last_modified` in `resources/settings.xml` to eliminate Kodi 22 C++ setting exceptions during background synchronization.
-- **Debrid Cache Maintenance Alignment**: Updated cleanup routines to `debrid_cache.prune_expired_hashes()`, added backward-compatibility aliases, and aligned SQLite database WAL checkpointing.
-
-### 3. 🎯 Playback Stability & Skip Intro Hardening (v5.5.21)
-- **Skip Intro Lifecycle**: Guarded background tasks against premature close when player `total_time` is uninitialized (0), and cleared stale stop flags upon playback start.
-- **Season Pack Boundary Regex**: Eliminated ASCII `0x08` backspace token corruption in `is_season_pack` word boundaries.
-- **Debrid Cache Integrity**: Prevented false-negative cache poisoning by only persisting confirmed positive cached hashes and generating fresh DMM request secrets per batch chunk.
-- **Genre Settings Safety**: Protected AniList and MAL genre configuration against empty API payloads.
-
-### 4. 📅 Upcoming Dub Release Date Display (v5.5.20)
-- **Episode Row Dub Labels**: Renders upcoming dub release dates directly in the episode row (`Label2`), right-aligned next to the watch status indicator for unreleased dubs.
-- **AnimeSchedule Scraper Overhaul**: Function-scoped dub tracking prevents cross-show pollution; ISO timezone conversion translates broadcast times to local time; inclusive episode ranges prevent missing season finales.
-
-### 5. ⏭️ Auto-Skip Chapter Resolution (v5.5.19)
-- **OP/ED Confidence Detection**: Evaluates chapter titles against opening and ending keywords with a 90-second duration heuristic, preventing false-positive skips during prologues or cold opens.
-- **Non-Blocking Telemetry**: Auto-skip seek events logged at `info` level for real-time verification in standard Kodi logs.
-
-### 6. 🧹 Multi-Option Cache & Maintenance System (v5.5.1)
-- **Selective Provider Cache Clearing**: Context Menu **"Clear Addon Cache"** launches an interactive modal dialog (`clear_cache.xml`). Users can selectively purge provider scrapers, embeds, season packs, and debrid hashes without touching their watchlist or metadata database.
-- **Nuclear Purge Option**: Full database reset available for troubleshooting with interactive navigation descriptions and dedicated Cancel fallback.
-
-### 7. 🧪 Automated Testing & 100% Error-Catching Architecture (v5.5.0 – v5.9.2)
-- **412+ Automated Tests in CI**: Expanded hermetic test suite covering unit tests, integration lifecycles, live audit checks, and failure simulations.
-- **Comprehensive Kodi Mock Harness**: Emulates `xbmc.Player`, `xbmcgui.WindowXMLDialog`, `xbmcgui.ListItem`, `xbmcplugin`, and dialogs completely in-memory, enabling full GUI and playback testing without running Kodi.
-- **Typed Exception Guards**: Replaced blind `except: pass` blocks across all external API endpoints, ensuring network errors produce friendly user notifications rather than silent failures.
-
-### 8. 🔐 Memory Management, Security & Database Hardening (v5.4.7 – v5.4.11)
-- **In-Memory C-Level Trimming (`malloc_trim`)**: Automatically executes `libc.malloc_trim(0)` upon playback stop, reclaiming fragmented native heap memory on Android TV and FireOS devices.
-- **Pickle Eradication**: Replaced legacy Python pickle caching with atomic SQLite and JSON serialization.
-- **SQLite WAL & Checkpointing**: SQLite databases (`cache.db` and `malSync.db`) use Write-Ahead Logging with automatic checkpoints on exit and disk-space pruning.
-- **SSRF & Path Traversal Guards**: Strict URI scheme whitelisting (`http`, `https`) preventing local file inclusion or directory traversal.
-
-### 9. 🔓 Native In-Process Video Stream Decryption (v5.4.6)
-- **Megacloud & Rabbitstream Decryptor**: Embedded, pure-Python AES-CBC key-derivation and stream decryption engine.
-- **Zero External Dependencies**: Eliminates requirements for external Node.js microservices, wasm binaries, or remote API proxies to extract video streams.
-
-### 10. ☁️ Multi-Debrid Auto-Failover & Living-Room Cloud VFS (v5.4.1 – v5.4.14)
-- **Debrid Cloud File Manager**: Direct living-room management of personal Real-Debrid, TorBox, Premiumize, and AllDebrid clouds. Stream, rename, move to subfolders, or delete completed torrents directly from Kodi.
-- **Multi-Provider Failover**: If your primary Debrid provider experiences downtime or API limits (HTTP 429), the resolver fails over to secondary configured debrid services automatically.
-- **5MB Download Cap Removed**: Eliminated artificial file-size constraints on remote debrid media files.
+1. **Quad-Addon Separation & Shared Leaf Infrastructure (`v6.7.0 – v6.9.2`)**: Extracted the background daemon, shared zero-plugin-dependency leaf libraries (`otaku_service`), and 61 cache/maintenance/solver settings into `service.otaku.rpdev`, and split 29 online subtitle engine & provider settings into `service.subtitles.otaku.rpdev` with automatic pre-prune raw-XML migration, transparent 3-way `control.py` routing, unified v2 tri-profile backup/restore, AddonManager upgrade guards, and SWIG proxy cleanup.
+2. **8-Provider Native Anime Subtitles & Timing Intelligence (`v6.2.15 – v6.9.3`)**: Built-in `Jimaku` (Japanese) and `AnimeTosho` (`.ass`/`.srt`/`.xz`) providers alongside 6 general providers, `client.bypass_connectivity_gate()` DNS isolation, `S1E21+` multi-season matching, non-pack-first ranking, automatic 23.976→25fps PAL rescaling (`> 1.03x` duration guard), chapter-aligned OP/ED timing calibration, read-only Kodi `MyVideos*.db` `SubtitleDelay` persistence, and immediate `inputstream.adaptive` HLS render nudge.
+3. **Series Playback Profiles, Release-Group Pinning & Filler Auto-Skip (`v6.3.0 – v6.9.6`)**: Dedicated 11-row `series_profile.xml` (`SCHEMA_VERSION = '1.0.17'`) with multi-select Preferred & Excluded Release Groups (40 curated groups + global `Sort & Filter` tie-breaking), strict precedence over global/SmartPlay defaults with safe fallbacks, `[CANON]`/`[MIXED]`/`[FILLER]`/`[RECAP]` badges, unified `_load_merged_filler_map()` + `_get_next_playable_episode()` across playlist/pre-scrape/binge notifications, Kodi `autoplaynextitem` playlist replacement (`_ensure_otaku_playlist()`), and `_safe_seek_time()` EOF guards.
+4. **Offline `Otaku-Mapping-DB v2.8` & Multi-Tier Metadata (`v6.3.3 – v6.4.3`)**: Correlated `mappings.db` + `anime_metadata.db` synced via nightly `.xz` + `manifest.json` SHA-256 verification, powering FTS5 offline search, Year/Season/Format browsing, `tvdb_rules` split-cour offsets, `franchise_links` watch order & finale Ep 1 sequel queueing (`smartplay.continue_sequel`), and 63k–102k+ scraper alias injection.
+5. **Hardened Scrapers, Native Decryption & Multi-Debrid Resilience (`v5.4.1 – v6.9.2`)**: Pure-Python Megacloud/Rabbitstream decryption (zero external Node/wasm dependencies), parallel single-batch torrent scrapers with direct ↔ `translate.goog` failover (`Nyaa`, `AnimeTosho`, `AnimePahe` with 900s per-mirror cooldown + FlareSolverr CF 403 solving), `AdaptiveCircuitBreaker` + 15s `ConnectivityGate`, `LatencyGrace` adaptive timeouts, living-room Debrid Cloud VFS, `NF-17` cloud quota auto-pruning (`ensure_cloud_capacity()`), and opt-in Tier-3 lazy cache probing.
+6. **Memory, SQLite Concurrency & Living-Room Stability (`v5.4.7 – v6.9.6`)**: Eliminated legacy filesystem `.lock` files and pickle serialization in favor of thread-local SQLite WAL pools, `libc.malloc_trim(0)`, low-RAM `PRAGMA mmap_size = 0` on both RW and RO pools, hardware-scaled 32-bit ARM `MemoryWatermarkGuard` (`900 MB` RSS / `2600 MB` VmSize on `<= 2 GB` sticks; `1152 MB` RSS / `3400 MB` VmSize on `> 2.5 GB` devices), 64 KB `Window(10000)` ceiling, and Skin Shortcuts modal protection.
 
 ---
 
@@ -154,59 +111,53 @@ Every single subsystem has been audited, benchmarked, hardened, and expanded:
 
 | Version | Highlights |
 | :--- | :--- |
-| **v6.3.5** | **Real-Device Teardown Fix, `Otaku-Mapping-DB v2.3` (`filler_ranges`), Alias Scrapers & Filler Sub-Settings**: Removed blocking `clean_settings()` XML parse from `service.py` shutdown teardown (`<2s` safe stop), added offline `filler_ranges` lookup across all 6 indexers + `player.py` binge skip + `inspect_mappings`, created dedicated `Playback > Filler Episodes` sub-settings section (`interface.filler.badges`, `jz.filler`, `smartplay.skip_filler`, `smartplay.skip_mixed_filler`, expanded per-series `skip_mixed` option, and `[MIXED]` badge), wired `anime_aliases` into `HiAnime`, `AnimeKAI`, `WatchNixtoons2`, `Gogoanime`, and `playback.TMDB_HELPER` / `find_episode_by_title()` offline + AniZip (`en`/`x-jat`/`ja`) matching, and logged ONN Review #21 (`offset 309579`). |
-| **v6.3.4** | **Otaku-Mapping-DB v2.2 Offline Search, Franchise & Sequel UX**: Added offline alternate-title search & scraper alias injection (`anime_aliases`, 63k+ aliases), instant offline `FIND_RELATIONS` / `WATCH_ORDER` fallbacks (`franchise_links`, 31k+ links) + `thetvdb_id` sibling fallback, automatic finale Ep 1 sequel queueing (`smartplay.continue_sequel`), offline `tvdb_rules` split-cour episode offsets in `utils.get_source_context()` & `part_filter`, `mal_dub_id` badge fallback, `Syobocal`/`Annict` IDs in `Inspect ID Mappings`, and shared `resolve_mappings_with_fallback()` across artwork, skip times, debrid, and indexers. |
-| **v6.3.3** | **Otaku-Mapping-DB v2.1 Client & Live Overlay**: Switched automated mapping sync to `RPDevs-Builds/Otaku-Mapping-DB` rolling `.xz` + `manifest.json` SHA-256 verification, added `database.resolve_mappings_with_fallback()` live `cache.db` -> AniZip -> Simkl overlay for brand-new airing shows, wired `tvdb_rules` split-cour episode matching into `playback.tmdb_mapping_match()`, and surfaced mapping DB row/rule/staleness metrics in System Health Diagnostics. |
-| **v6.3.1 – v6.3.2** | **Stability, Memory & Tri-Addon Polish (`context.otaku.rpdev v1.0.47`)**: Fixed Easynews diagnostics setting key (`C-36`), disabled SQLite `mmap_size = 0` across both RW and RO (`info.db`/`mappings.db`) pools on 32-bit/low-RAM hardware + fast passive shutdown WAL checkpoint (`C-37`), added toggleable *Inspect ID Mappings* context action + non-Otaku `videodb://` widget safety, deduplicated & compressed 72 redundant studio logos (**494/style**), single-pass PEP 669 coverage gate, and longitudinal ONN metrics telemetry. |
-| **v6.3.0** | **Feature & Modernization Release**: Background `scrobble_retry_queue` replay + multi-tracker conflict policies (`NF-01`), widget-aware `context.otaku.rpdev v1.0.46` (`NF-02`), Filler/Recap badges & binge skip (`NF-03`), `AdaptiveCircuitBreaker` (`NF-04`), `.xz`/`.gz` + SHA-256 + `.bak` rollback `mappings.db` sync (`NF-05`), `series_overrides` + scraper-only `episode_offset` (`NF-06`), Subtitle Intelligence v2 SDH stripper (`NF-07`), `watchlist_drift_auditor` dry-run reconciliation (`NF-08`), `service.subtitles.otaku.rpdev v1.0.3`, and Zero-Wait `resolve_silent()` pruning (`C-34`). |
-| **v6.2.15 – v6.2.19** | **Kodi 22 VFS Subtitle & Modal Lifecycle Hardening**: Byte-0 BOM stripping and `g_directoryCache` atomic VFS registration (`C-11`/`C-29`..`C-33`), unattended auth modal inactivity watchdog (`C-35`), `SetDefaultSubtitleService` fix, and passive WAL checkpoints. |
-| **v6.2.0 – v6.2.14** | **Kodi 22.0-RC2 (Piers) Certified, Unified Verification & Scraper/Subtitle Hardening**: Automatic direct ↔ `translate.goog` host failover and parallel single-batch scraping (`nyaa.py`, `animetosho.py`, ~3.5s scrapes), pre-Debrid & sort-stage sequel alias parity (`expand_sequel_season_aliases`), Kodi 22 `CDVDFactorySubtitle`-aligned external `.vtt`/`.srt`/`.ass` validation + unique `sub_tag` VFS cache isolation, full upstream `Goldenfreddy0703/Otaku` PR parity (`#496`–`#507`, `animetosho.net`, IEC sizes, AniList direct GraphQL fallback, multi-part filtering), persistent cross-invocation mirror cooldowns, unified `scripts/verify_all.py` CI/release gate with strict project warnings-as-errors, and **1,014+ hermetic tests** (100% module coverage) across Python 3.11–3.14. |
-| **v5.9.0 – v5.9.2** | Full codebase audit remediation across all 123 Python modules and 38 skin XMLs; hardened window controllers (`skip_intro`, `still_watching`, `resolver`, `playing_next`, `source_select`, `sort_select`, `filter_select`, `download_manager`, `anichart`), skin XML layout/color/navigation fixes, hermetic 412+ test suite, and live scraper health monitor enhancements. |
-| **v5.8.0 – v5.8.x** | Multi-debrid provider resilience, season pack rescrape failover, enhanced subtitle selection & forced track prioritization, and watchlist synchronization hardening. |
-| **v5.7.0 – v5.7.x** | Scraper concurrency & early-termination optimizations, expanded torrent & web embed extraction rules, and rich metadata/artwork fallbacks. |
-| **v5.6.3** | Scraper yield counting and health monitor dashboard (`check_scraper_health.py`), AnimeTosho & WatchNixtoons2 NoneType fallback guards, 263/263 unit tests passing. |
-| **v5.6.2** | Nyaa batch query NoneType metadata fallback guard, 38/38 Kodi 22 subsystem audits certified. |
-| **v5.6.1** | Premiumize OAuth 2.0 device flow with direct QR code enrollment (`/device?user_code=`), pyqrcode import error fallback. |
-| **v5.6.0** | **Major Milestone**: Kodi 22 (Piers RC) compatibility and universal backward compatibility (Kodi 20 & 21); Fast-Path whole-episode pre-scrape caching (bypassing scraping dialogs on next episodes); SmartPlay embed continuity (`smartplay.prefer_same_embed`); Anikoto scraper hardening; documentation & original developer acknowledgements refresh. |
-| **v5.5.23**| Fast-Path 2 pre-cached episode sources in `MetaBrowser`, embed continuity matching in `resolver.reorder_sources`, Anikoto metadata fallback. |
-| **v5.5.22**| Kodi 22 hidden string settings declarations (`dub.etag`, `mappings.etag`, `mappings.last_modified`), debrid cache maintenance method alignment. |
-| **v5.5.21**| Skip Intro lifecycle hardening, season pack boundary regex repair, debrid cache poisoning prevention, genre settings safety. |
-| **v5.5.20**| Upcoming dub release date labels (`Label2`) in episode rows, AnimeSchedule local time parsing and function-scoped dub state. |
-| **v5.5.19**| Auto-skip chapter resolution with OP/ED confidence heuristics, SwigDirector WindowXMLDialog memory leak elimination. |
-| **v5.5.18**| Fast-path ffprobe chapter extraction, low-RAM 70% pre-scrape throttling, 200ms abort-responsive player monitoring loop. |
-| **v5.5.1 – v5.5.17** | Multi-option Clear Cache modal dialog (`clear_cache.xml`), control.py session proxy caching, multi-dimensional sorting architecture & SQLite views (`v_watchlist_items`). |
-| **v5.5.0** | Comprehensive mock test harness expansion with 100% typed error catching across all endpoints and scrapers. |
-| **v5.4.14 – v5.4.16**| AnimeSchedule Bearer authentication, instant menu auto-refresh, 5MB download cap removal, scraper cancellation tokens. |
-| **v5.4.0 – v5.4.13** | My Debrid Cloud living-room VFS, in-process stream decryptor, SQLite WAL tuning, dialogue subtitle pairing, Unicode NFKD title transliteration. |
+| **v6.9.7** | **Comprehensive `v6.9.7` Documentation Sync & Quad-Addon Tooling Parity**: Realigned `README.md`, `AGENTS.md`, `CHANGEREPORT.md`, all `docs/*.md`, `docs/teamwork/*.md`, and `.agents/skills/*/SKILL.md` to live quad-addon ground truth (`plugin.video v6.9.7`, `service.otaku v1.2.1`, `service.subtitles v1.1.1`, `context v1.0.50`, 521 settings, 42 skin XMLs, 8 subtitle providers); added `service.otaku.rpdev` to `pyproject.toml` coverage sources and `scripts/audit_onn_logs.py` version tracking. |
+| **v6.9.4 – v6.9.6** | **Series Profile Precedence, Kodi Autoplay-Next Filler Skip & EOF Seek Safety**: Enforced Series Playback Profile `preferred_group`/`preferred_provider` top precedence with safe fallbacks and subtitle override over English Dub (`v6.9.4`), shared `_load_merged_filler_map()` + `_get_next_playable_episode()` across playlist/pre-scrape/binge notifications, added `WatchlistPlayer._ensure_otaku_playlist()` to trim Kodi `videoplayer.autoplaynextitem` playlists via `Playlist.Remove` JSON-RPC (`v6.9.5`), and guarded intro/outro seeks with `_safe_seek_time()` against EOF `RuntimeError` (`v6.9.6`). |
+| **v6.9.1 – v6.9.3** | **Subtitle Timing Sync, Production Log Hardening & HLS Render Nudge**: Added OP-at-0s chapter calibration, RO `MyVideos*.db` `SubtitleDelay` persistence (`update_series_sub_offset()`), and Skin Shortcuts modal protection (`v6.9.1`); shipped `service.otaku.rpdev v1.2.1` (`AddonManager` upgrade wait + `release_kodi_proxies()`), AnimePahe 900s mirror + `translate.goog` + FlareSolverr rotation, `MAX_AUTO_ATTEMPTS = 10`, 30s `buffer_stall` guard, 3 GB+ `MemoryWatermarkGuard` scaling (`1152 MB` RSS / `3400 MB` VmSize), and `service.subtitles.otaku.rpdev v1.1.1` immediate HLS `-0.25s` micro-seek nudge (`v6.9.2–v6.9.3`). |
+| **v6.9.0** | **Subtitle Settings Split (`service.subtitles.otaku.rpdev v1.1.0` / `service.otaku.rpdev v1.2.0`)**: Moved 29 online subtitle engine & 8-provider settings into `service.subtitles.otaku.rpdev` (`SubtitleService`, `SubtitleProviders`) with dual-trigger pre-prune XML migration, transparent 3-way `control.py` routing, unified tri-profile backup/restore, and 47 reclaimed `#30000–#30999` string slots. |
+| **v6.7.0 – v6.8.0** | **Quad-Addon Service Extraction (`service.otaku.rpdev v1.0.0 – v1.1.0`)**: Extracted `xbmc.service` background daemon and 61 cache/maintenance/solver settings (`v6.7.0`) plus zero-plugin-dependency `otaku_service` leaf infrastructure (`metrics`, `safe_json`, `connectivity`, `circuit_breaker`, `sqlite_pool`, AST-enforced) (`v6.8.0`). |
+| **v6.6.0 – v6.6.4** | **Release-Group Pinning, Native Anime Subtitles & Kodi 22 Piers**: Added `SCHEMA_VERSION = '1.0.17'` multi-select release-group pinning & global `Sort & Filter` tie-breaking (`context.otaku.rpdev v1.0.50`), `Jimaku` & `AnimeTosho` native subtitle providers, `NF-15` AniChart inline trailers, `NF-16` standby/CEC throttling, DV/HDR10/HLG badges, Android TV `@Route('deeplink/*')`, subtitle DNS gate isolation (`bypass_connectivity_gate()`), `S1E21+` multi-season search, and Season Pack demotion (`MAX_PACK_ATTEMPTS = 3`). |
+| **v6.5.0** | **`NF-17`, `C-37` Memory Guard & Pytest Modernization**: Added 32-bit ARM `MemoryWatermarkGuard`, 15s shared `ConnectivityGate`, conditional `LatencyGrace` embed window, `NF-17` Debrid Quota Guard & opt-in lazy probe, `SCHEMA_VERSION = '1.0.16'` chapter-aligned `sub_offset_ms`, staged `oxipng` release optimization, and `pytest`/Hypothesis/Freezegun/Benchmark suite. |
+| **v6.4.0 – v6.4.11** | **`NF-11` Failover, `NF-12` Series Profile, `NF-14` Scene Markers & `Otaku-Mapping-DB v2.8`**: Shipped 4-reason mid-stream failover, dedicated `series_profile.xml`, `Player.GetChapters` + AniSkip/IntroDB scene jumping, dual-DB `anime_metadata.db` FTS5 sync, 25fps PAL subtitle rescaling (`1.03x` guard), `[CANON]` badges, HiAnime 24h binge cache, and Fanart.tv URL space sanitization. |
+| **v6.3.0 – v6.3.9** | **Multi-Tracker Watchlists, `Otaku-Mapping-DB v2.1–v2.4`, Offline Year/Season & Context Polish**: Shipped `scrobble_retry_queue` (`NF-01`), widget-aware context actions (`NF-02`), Filler/Recap badges & binge skip (`NF-03`), `AdaptiveCircuitBreaker` (`NF-04`), SHA-256 `.xz` `mappings.db` sync (`NF-05`), `series_overrides` (`NF-06`), Subtitle Intelligence v2 (`NF-07`), `watchlist_drift_auditor` (`NF-08`), offline Year/Season browsing, finale Ep 1 sequel queueing, and 494 deduplicated studio logos/style. |
+| **v6.0.0 – v6.2.19** | **Kodi 22 (Piers) Certification & Unified Verification Gate**: Direct ↔ `translate.goog` single-batch torrent scrapers, sequel alias parity, Kodi 22 external subtitle parser & VFS `g_directoryCache` contract, upstream PR `#496–#507` parity, and unified `scripts/verify_all.py` CI gate. |
+| **v5.4.0 – v5.9.14** | **Foundational Overhaul**: In-process Megacloud/Rabbitstream decryption, SQLite WAL & pickle eradication, `malloc_trim`, living-room Debrid Cloud VFS, Zero-Wait whole-episode pre-caching, SmartPlay embed continuity, interactive `menu_order.xml` & `clear_cache.xml` dialogs, and offline Kodi mock test harness. |
 
 ---
 
 ## 🛠️ Development, Architecture & Testing
 
 - **Documentation Hub**: [docs/README.md](docs/README.md)
+- **Engineering Invariants (LLM & Dev Rules)**: [AGENTS.md](AGENTS.md)
+- **Complete Feature Catalog (Quad-Addon)**: [docs/FEATURES.md](docs/FEATURES.md)
+- **End-User Configuration Guide (10+3+2 Split)**: [docs/CONFIGURATION_GUIDE.md](docs/CONFIGURATION_GUIDE.md)
 - **Architecture & Subsystems**: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- **Roadmap & Deferred Items**: [docs/PLANS.md](docs/PLANS.md)
-- **Testing Standards & Silos**: [docs/TESTING.md](docs/TESTING.md)
+- **Data Models, SQLite Schemas & `Window(10000)` State**: [docs/DATA_MODELS_AND_STATE.md](docs/DATA_MODELS_AND_STATE.md)
+- **Routes, Context Actions & 42 `WindowXML` Templates**: [docs/ROUTING_AND_UI_MAP.md](docs/ROUTING_AND_UI_MAP.md)
+- **Scoring, Failover, Subtitle Sync & Filler Algorithms**: [docs/ALGORITHMS_AND_LOGIC.md](docs/ALGORITHMS_AND_LOGIC.md)
+- **Scrapers, Embed Extractors, WAF & Debrid Playbook**: [docs/SCRAPERS_AND_EXTRACTORS.md](docs/SCRAPERS_AND_EXTRACTORS.md)
+- **Cross-Addon IPC, Skins, TMDb Helper & External APIs**: [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)
+- **Testing Standards & Full Suite Inventory**: [docs/TESTING.md](docs/TESTING.md) & [docs/TESTS.md](docs/TESTS.md)
 - **CI, Release & LLM Automation**: [docs/AUTOMATION.md](docs/AUTOMATION.md)
-- **End-User Configuration Guide**: [docs/CONFIGURATION_GUIDE.md](docs/CONFIGURATION_GUIDE.md)
-- **Device Log Concerns & Audit History**: [docs/CONCERNS.md](docs/CONCERNS.md)
+- **Roadmap & Delivered Milestones**: [docs/PLANS.md](docs/PLANS.md)
+- **Live ONN Device Concerns & Audit Ledger**: [docs/CONCERNS.md](docs/CONCERNS.md)
 - **Multi-Agent Teamwork Playbooks**: [docs/teamwork/README.md](docs/teamwork/README.md)
-- **Engineering Invariants**: [AGENTS.md](AGENTS.md)
+- **Evolution & Architecture Change Report**: [CHANGEREPORT.md](CHANGEREPORT.md)
 
-Otaku RPDev includes a hermetic offline test suite (**1,080+ unit/lint/integration tests** + **130+ opaque-box `e2e_v630` tests**, 100% module coverage, strict project warnings-as-errors) with dual Kodi 21/22 simulation that executes in pure Python without requiring a live Kodi installation:
+Otaku RPDev includes a hermetic offline test suite (**1,303+ pytest main tests** / **1,376 AST `test_*` defs** + **140 opaque-box `e2e_v630` tests**, 157/157 source modules, **76.91%** live function coverage, strict project warnings-as-errors) with dual Kodi 21/22 simulation that executes in pure Python without requiring a live Kodi installation:
 
 ```bash
 # Clone the repository
 git clone https://github.com/RPDevs-Builds/Otaku-RPDev.git
 cd Otaku-RPDev
 
-# Run the unified multi-silo verification gate (ruff, compileall, 1,080+ tests, >=65% coverage)
+# Run the unified multi-silo verification gate (ruff, compileall, 1,303+ tests, >=65% coverage)
 python3 scripts/verify_all.py --fail-below 65
 python3 scripts/e2e_v630_suite.py
 ```
 
 ### Packaging & Release
-New releases are validated, tagged, built via GitHub Actions, and published to the CDN repository using `scripts/release_addon.py`:
+New releases are validated across all 4 add-ons, tagged, built via GitHub Actions (with staged `oxipng` asset optimization), and published to the CDN repository using `scripts/release_addon.py`:
 
 ```bash
 python3 scripts/release_addon.py --bump patch --title "Short Banner Title" -m "- Bullet 1\n- Bullet 2"
@@ -219,5 +170,3 @@ python3 scripts/release_addon.py --bump patch --title "Short Banner Title" -m "-
 This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)**. See the [LICENSE](LICENSE) file for details.
 
 Otaku was originally created by **Goldenfreddy0703** and the Otaku development team ([Goldenfreddy0703/Otaku](https://github.com/Goldenfreddy0703/Otaku)); this sovereign hardened distribution is independently maintained by **RPDevs**.
-
-> **Offline metadata (Otaku-Mapping-DB v2.8)**: 15 active sources correlated into `mappings.db` (IDs, `tvdb_rules`, schedule IDs) and `anime_metadata.db` (102,754 aliases, 20,003 synopses, native titles, age ratings, trailers, FTS5 search), synced together and used for offline browse/search/show-page fallback.

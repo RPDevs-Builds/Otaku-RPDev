@@ -2,9 +2,10 @@
 name: otaku-onn-log-review
 description: >-
   Strictly read-only telemetry audit workflow for ONN 4K Pro (10.13.0.16) via
-  scripts/audit_onn_logs.py, canonical concern taxonomy (C-11 vs C-14 vs CR-01),
+  scripts/audit_onn_logs.py, canonical concern taxonomy (C-06, C-11, C-14,
+  C-34..C-38), quad-addon version tracking (incl. service.otaku.rpdev),
   two-stage concern graduation (FIXED_VERIFIED_LOCAL_E2E -> PRODUCTION_CONFIRMED),
-  and local headless Kodi 21/22 verification.
+  and local headless Kodi 21/22 verification across all 521 settings.
 ---
 
 # Otaku-RPDev Read-Only ONN Log Review & Local Kodi 21/22 Verification
@@ -18,27 +19,31 @@ Run from `/mnt/sharedroot/projects/RPDevs-Builds/Otaku-RPDev`:
 ```bash
 python3 scripts/audit_onn_logs.py --concerns docs/CONCERNS.md --json <scratch>/onn_audit.json
 ```
-- Reads `Next review offset` from `docs/CONCERNS.md` and issues **only** an HTTP `GET http://10.13.0.16:8081/tail?offset=<N>` (timeout 10s; zero SSH/ADB subprocesses).
+- Reads `Next review offset` and `Log session started` from `docs/CONCERNS.md` and issues **only** an HTTP `GET http://10.13.0.16:8081/tail?offset=<N>` (timeout 10s; zero SSH/ADB subprocesses).
 - For offline testing against captured fixtures:
   ```bash
   python3 scripts/audit_onn_logs.py --input tests/fixtures/onn_kodi_log_sample.txt --offset 0 --json -
   ```
-- Inspect `rotated` and `next_offset`: if `Starting Kodi (` appears or `X-Seek-Offset < requested_offset`, update `Log session started` and reset `Next review offset` to `next_offset`.
+- Inspect `rotated` and `next_offset`: if `Starting Kodi (` appears, `X-Seek-Offset < requested_offset`, or the log head timestamp differs from `Log session started`, update `Log session started` and reset `Next review offset` to `next_offset`.
+- **Quad-Addon Version Tracking**: Track all 4 add-ons in `docs/CONCERNS.md` review headers and `_OTAKU_ADDON_IDS` stack attribution: `plugin.video.otaku.rpdev` (`v6.9.7`), `service.otaku.rpdev` (`v1.2.1`), `service.subtitles.otaku.rpdev` (`v1.1.1`), and `context.otaku.rpdev` (`v1.0.50`).
 
-## 2. Canonical Concern Taxonomy (`C-11` vs `C-14` vs `CR-01`)
-Keep concern IDs strictly separated (enforced by `tests/lint/test_docs_and_customizations.py`):
+## 2. Canonical Concern Taxonomy (`C-06`, `C-11`, `C-14`, `C-34`–`C-38`)
+Keep concern IDs strictly separated and aligned with `CONCERN_PATTERNS` in `scripts/audit_onn_logs.py` (enforced by `tests/lint/test_docs_and_customizations.py`):
 - **`C-06`**: `CHANGE_LOG` / `SOLVER_INST` missing `exit_code()` / `GetDirectory - Error getting plugin://`.
 - **`C-11`**: `OpenStream - Unable to create subtitle parser` (Kodi 22 WebVTT/ASS VFS / cue failures).
 - **`C-14`**: External Premiumize CDN (`energycdn.com`) transient CURL-56 resets (`CCurlFile::CReadState::FillBuffer Failed: Failure when receiving data from the peer(56)`). **Never** conflate `C-14` with subtitle parser (`C-11`) or studio logo collisions (`CR-01`).
 - **`C-34`**: Zero-Wait background `resolve_silent()` failing to prune dead lead candidates.
-- **`C-35`**: `WatchlistFlavorAuth` modal missing `try...finally` disposal or screensaver idle timeout.
+- **`C-35`**: `WatchlistFlavorAuth` modal (`wlf_auth_*`) missing `try...finally` disposal or screensaver idle timeout (`window 12600`).
+- **`C-36`**: `EXCEPTION: Invalid setting type` / `Invalid setting ... for ...` (Kodi 22 strict `CAddonSettings` schema mismatch or unreferenced setting key literal).
+- **`C-37`**: 32-bit Android ARM native OOM (`malloc(...) failed` / `std::bad_alloc` / `APP CRASH(NATIVE)`) and `service.py` `didn't stop in 5 seconds` invoker teardown kills.
+- **`C-38`**: `GetDirectory - Error getting plugin://plugin.video.otaku.rpdev` / `CGUIMediaWindow::GetDirectory(...otaku.rpdev)` directory-load errors (e.g., post-update `trending_tv_show`/`tv_shows`).
 
 ## 3. Local Headless Kodi 21 & 22 E2E Verification (`scripts/test_kodi_installs.py`)
 Verify all fixes strictly in local Flatpak Kodi 21 (`21.3-Omega`) & Kodi 22 (`22.0-RC2`):
 ```bash
 python3 scripts/test_kodi_installs.py --versions 21 22 --mode hermetic
 ```
-Audit the local E2E output for `10/10` menus, `8/8` modals, `494/494` runtime settings, `Mock/Chapters` playback, clean shutdown `< 20s`, and `clean_audit=True` (`0` tracebacks / `Invalid setting type` / SWIG leaks).
+Audit the local E2E output for all **4 add-ons** enabled (`plugin.video.otaku.rpdev`, `service.otaku.rpdev`, `context.otaku.rpdev`, `service.subtitles.otaku.rpdev`), `10/10` menus, `8/8` modals, all **`521` settings across 3 `settings.xml` files** (`431` plugin + `61` service + `29` subtitle), `Mock/Chapters` playback, clean shutdown `< 20s`, and `clean_audit=True` (`0` tracebacks / `Invalid setting type` / SWIG leaks).
 
 ## 4. Two-Stage Concern Graduation & Release
 1. **`FIXED_VERIFIED_LOCAL_E2E`**: Earned after regression tests + `python3 scripts/verify_all.py --fail-below 65` + `scripts/e2e_v630_suite.py` + `scripts/test_kodi_installs.py --versions 21 22 --mode hermetic` pass locally.

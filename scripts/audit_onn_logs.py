@@ -60,7 +60,7 @@ SUBTITLE_RE = re.compile(
     re.IGNORECASE,
 )
 ADDON_VERSION_RE = re.compile(
-    r"((?:plugin\.video|context|service\.subtitles)\.otaku\.rpdev)\s+v?(\d+\.\d+\.\d+)"
+    r"((?:plugin\.video|service|context|service\.subtitles)\.otaku\.rpdev)\s+v?(\d+\.\d+\.\d+)"
 )
 OTAKU_METRIC_RE = re.compile(r'OTAKU_METRIC\s+(.+)$')
 
