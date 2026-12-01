@@ -1,7 +1,20 @@
 ========================
+[B]OTAKU RPDEV v6.10.1[/B]
+ChangeLog & Upgrade Fixes
+========================
+
+v6.10.1 Highlights:
+  * ChangeLog & News Fix: Cleanly bounds news and changelog
+    text to a line boundary under Kodi's 64KB Window property
+    ceiling so both ChangeLog and News panels populate cleanly.
+  * Clean Companion Upgrades (service v1.3.1): Guards companion
+    AddonManager lookups via System.HasAddon() during quad-addon
+    upgrades to eliminate transient "Unknown addon id" errors.
+
+--------------------------------
 [B]OTAKU RPDEV v6.10.0[/B]
 Core Architecture Refactor
-========================
+--------------------------------
 
 v6.10.0 Highlights:
   * Kodi UI & SWIG Hardening: Unified BaseWindow across all

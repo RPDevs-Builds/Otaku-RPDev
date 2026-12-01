@@ -510,6 +510,47 @@ class TestWindowXMLEventDispatch(unittest.TestCase):
             self.assertTrue(mo._win_closed)
             BaseWindow.cleanup_all()
 
+    def test_textviewer_populates_oversized_real_changelog_and_news_within_64kb_ceiling(self):
+        """v6.10.1 regression: TextViewerXML must populate news_text (>69KB) & changelog_text (>146KB)
+        without triggering BaseWindow's >64KB skip warning."""
+        repo_root = os.path.dirname(os.path.dirname(_TEST_DIR))
+        plugin_dir = os.path.join(repo_root, 'plugin.video.otaku.rpdev')
+        with open(os.path.join(plugin_dir, 'news.txt'), 'r', encoding='utf-8') as f:
+            real_news = f.read()
+        with open(os.path.join(plugin_dir, 'changelog.txt'), 'r', encoding='utf-8') as f:
+            real_changelog = f.read()
+        # Sanity check: real files exceed 64KB, which previously triggered BaseWindow skip
+        self.assertGreater(len(real_news.encode('utf-8')), 65536)
+        self.assertGreater(len(real_changelog.encode('utf-8')), 65536)
+
+        with KodiProfile('22', strict_skin_controls=True):
+            dlg = TextViewerXML(
+                'textviewer.xml',
+                control.ADDON_PATH,
+                heading='[B]Otaku RPDev - ChangeLog & News[/B]',
+                changelog_text=real_changelog,
+                news_text=real_news,
+            )
+            try:
+                with patch.object(control, 'log') as mock_log:
+                    dlg.set_properties()
+                # Zero oversized-property warnings emitted
+                for call in mock_log.call_args_list:
+                    self.assertNotIn('skipping oversized property', str(call))
+                news_prop = dlg.getProperty('otaku.news_text')
+                changelog_prop = dlg.getProperty('otaku.changelog_text')
+                self.assertTrue(news_prop, "otaku.news_text must not be empty")
+                self.assertTrue(changelog_prop, "otaku.changelog_text must not be empty")
+                self.assertLessEqual(len(news_prop.encode('utf-8')), 65536)
+                self.assertLessEqual(len(changelog_prop.encode('utf-8')), 65536)
+                self.assertIn('OTAKU RPDEV v', news_prop)
+                self.assertIn('Changelog v', changelog_prop)
+                self.assertIn('Older history truncated', news_prop)
+                self.assertIn('Older history truncated', changelog_prop)
+            finally:
+                dlg.close()
+                BaseWindow.cleanup_all()
+
 
 if __name__ == '__main__':
     unittest.main()

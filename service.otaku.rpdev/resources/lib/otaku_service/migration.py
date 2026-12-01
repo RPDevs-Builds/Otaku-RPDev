@@ -206,6 +206,27 @@ def migrate_service_settings(plugin_settings_xml=None, service_addon=None):
     return migrated
 
 
+def is_addon_registered(addon_id):
+    """Return True if *addon_id* is registered in Kodi's AddonManager (or under stub harnesses).
+
+    Prevents Kodi C++ from logging 'EXCEPTION: Unknown addon id' during simultaneous
+    quad-addon upgrades before AddonManager finishes indexing companion add-ons.
+    """
+    if not addon_id:
+        return True
+    try:
+        if xbmc.getCondVisibility(f'System.HasAddon({addon_id})'):
+            return True
+        if (
+            xbmc.getCondVisibility('System.HasAddon(xbmc.python)')
+            or xbmc.getCondVisibility('System.HasAddon(xbmc.addon)')
+        ):
+            return False
+    except Exception:
+        pass
+    return True
+
+
 def _subtitle_addon_supports_settings_split(subtitle_addon_path=None, subtitle_addon=None):
     """Verify on disk that service.subtitles.otaku.rpdev (v1.1.0+) declares subtitles.migrated_from_plugin_v1.
 
@@ -219,7 +240,7 @@ def _subtitle_addon_supports_settings_split(subtitle_addon_path=None, subtitle_a
                 sub_path = xbmcvfs.translatePath(raw_path)
         except Exception:
             sub_path = None
-    if not sub_path:
+    if not sub_path and is_addon_registered(SUBTITLE_ADDON_ID):
         try:
             raw_path = xbmcaddon.Addon(SUBTITLE_ADDON_ID).getAddonInfo('path')
             if raw_path:
@@ -252,6 +273,9 @@ def migrate_subtitle_settings(plugin_settings_xml=None, subtitle_addon=None, sub
     is still on disk or the add-on is absent, returns 0 without setting the marker so clean_settings.py
     continues protecting SUBTITLE_SETTING_IDS until migration succeeds.
     """
+    if subtitle_addon is None and not is_addon_registered(SUBTITLE_ADDON_ID):
+        _log(f'migration: {SUBTITLE_ADDON_ID} not yet registered in AddonManager; deferring migration', xbmc.LOGINFO)
+        return 0
     try:
         addon = subtitle_addon if subtitle_addon is not None else xbmcaddon.Addon(SUBTITLE_ADDON_ID)
     except Exception as e:

@@ -34,19 +34,23 @@ def _locate_otaku_plugin_path(require_registered=False):
     """Return filesystem path of plugin.video.otaku.rpdev if installed, else None.
     When *require_registered* is True, requires xbmcaddon.Addon(PLUGIN_ADDON_ID) to
     succeed so service startup waits for Kodi AddonManager registration during upgrades."""
-    try:
-        addon = xbmcaddon.Addon(PLUGIN_ADDON_ID)
-        try:
-            raw_path = addon.getAddonInfo('path')
-        finally:
-            del addon
-        if raw_path:
-            translated = xbmcvfs.translatePath(raw_path)
-            if translated and os.path.isdir(translated):
-                return translated
-    except Exception:
+    if not migration.is_addon_registered(PLUGIN_ADDON_ID):
         if require_registered:
             return None
+    else:
+        try:
+            addon = xbmcaddon.Addon(PLUGIN_ADDON_ID)
+            try:
+                raw_path = addon.getAddonInfo('path')
+            finally:
+                del addon
+            if raw_path:
+                translated = xbmcvfs.translatePath(raw_path)
+                if translated and os.path.isdir(translated):
+                    return translated
+        except Exception:
+            if require_registered:
+                return None
 
     if require_registered:
         return None
@@ -126,6 +130,9 @@ def run_service_loop(monitor=None, max_wait_s=30.0):
         except Exception:
             pass
         return False
+
+    # Re-run idempotent subtitle migration once companion add-ons are registered after upgrade
+    migration.migrate_subtitle_settings()
 
     from resources.lib.ui import control, database_sync, domains
     from otaku_service import daemon, sync

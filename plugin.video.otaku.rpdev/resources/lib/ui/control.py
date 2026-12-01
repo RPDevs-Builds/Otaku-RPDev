@@ -120,8 +120,25 @@ pathExists = xbmcvfs.exists
 
 _settings_cache = {}
 
+def _companion_addon_registered(addon_id):
+    """Avoid C++ AddonManager 'Unknown addon id' log noise during simultaneous quad-addon upgrades."""
+    try:
+        if xbmc.getCondVisibility(f'System.HasAddon({addon_id})'):
+            return True
+        if (
+            xbmc.getCondVisibility('System.HasAddon(xbmc.python)')
+            or xbmc.getCondVisibility('System.HasAddon(xbmc.addon)')
+        ):
+            return False
+    except Exception:
+        pass
+    return True
+
+
 CONTEXT_ADDON_ID = 'context.otaku.rpdev'
 try:
+    if not _companion_addon_registered(CONTEXT_ADDON_ID):
+        raise RuntimeError(f'{CONTEXT_ADDON_ID} not registered')
     _temp_context = xbmcaddon.Addon(CONTEXT_ADDON_ID)
     CONTEXT_ADDON_PATH = _temp_context.getAddonInfo('path')
     del _temp_context
@@ -133,6 +150,8 @@ if not pathExists(infoDB):
 
 SERVICE_ADDON_ID = 'service.otaku.rpdev'
 try:
+    if not _companion_addon_registered(SERVICE_ADDON_ID):
+        raise RuntimeError(f'{SERVICE_ADDON_ID} not registered')
     _temp_service = xbmcaddon.Addon(SERVICE_ADDON_ID)
     SERVICE_ADDON_PATH = _temp_service.getAddonInfo('path')
     del _temp_service
@@ -141,6 +160,8 @@ except Exception:
 
 SUBTITLE_ADDON_ID = 'service.subtitles.otaku.rpdev'
 try:
+    if not _companion_addon_registered(SUBTITLE_ADDON_ID):
+        raise RuntimeError(f'{SUBTITLE_ADDON_ID} not registered')
     _temp_subtitle = xbmcaddon.Addon(SUBTITLE_ADDON_ID)
     SUBTITLE_ADDON_PATH = _temp_subtitle.getAddonInfo('path')
     del _temp_subtitle

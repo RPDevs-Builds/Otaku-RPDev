@@ -224,6 +224,36 @@ class TestOtakuServiceVfsAndSettings(unittest.TestCase):
         finally:
             sync._hooks.update(saved_hooks)
 
+    def test_is_addon_registered_guards_mid_upgrade_unknown_addon_id_race(self):
+        """v6.10.1 regression: during simultaneous quad-addon upgrade when xbmc.python is registered
+        but service.subtitles.otaku.rpdev is not yet indexed, skip xbmcaddon.Addon() to prevent
+        C++ 'EXCEPTION: Unknown addon id' log noise."""
+        def _kodi_upgrade_vis(cond):
+            if cond == 'System.HasAddon(xbmc.python)':
+                return True
+            if cond == 'System.HasAddon(service.subtitles.otaku.rpdev)':
+                return False
+            if cond == 'System.HasAddon(service.otaku.rpdev)':
+                return True
+            return False
+
+        with patch('otaku_service.migration.xbmc.getCondVisibility', side_effect=_kodi_upgrade_vis):
+            self.assertFalse(migration.is_addon_registered('service.subtitles.otaku.rpdev'))
+            self.assertTrue(migration.is_addon_registered('service.otaku.rpdev'))
+            with patch('otaku_service.migration.xbmcaddon.Addon') as mock_addon_ctor:
+                migrated = migration.migrate_subtitle_settings()
+            self.assertEqual(migrated, 0)
+            mock_addon_ctor.assert_not_called()
+
+            proxy = settings_proxy._SettingsProxy('service.subtitles.otaku.rpdev')
+            with patch('otaku_service.settings_proxy.xbmcaddon.Addon') as mock_proxy_ctor:
+                self.assertFalse(proxy.getBool('subtitles.enabled', default=False))
+            mock_proxy_ctor.assert_not_called()
+
+        # Under minimal stub harness (all getCondVisibility == False), falls through to True
+        with patch('otaku_service.migration.xbmc.getCondVisibility', return_value=False):
+            self.assertTrue(migration.is_addon_registered('service.subtitles.otaku.rpdev'))
+
 
 if __name__ == '__main__':
     unittest.main()

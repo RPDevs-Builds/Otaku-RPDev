@@ -1,3 +1,8 @@
+Changelog v6.10.1 (2026-12-01):
+- ChangeLog & News Population Fix + Companion Upgrade-Race Guard (service.otaku.rpdev v1.3.1):
+  - ChangeLog & News Dialog Fix (`windows/textviewer.py`): Added `_fit_window_property_text()` to truncate `otaku.news_text`, `otaku.changelog_text`, and `otaku.text` cleanly on a line boundary strictly within `BaseWindow`'s 64 KB UTF-8 Window property ceiling (`<= 60,000` bytes with truncation notice), restoring full ChangeLog & News rendering without risking Android TV Window property bloat.
+  - Zero `Unknown addon id` Upgrade Noise (`otaku_service/migration.py`, `settings_proxy.py`, `service.py`, `ui/control.py`): Guarded companion `xbmcaddon.Addon(<id>)` probes via `System.HasAddon(...)` (`is_addon_registered()`) and re-ran idempotent `migrate_subtitle_settings()` after companion readiness wait, eliminating transient C++ `EXCEPTION: Unknown addon id` errors during simultaneous quad-addon upgrades.
+
 Changelog v6.10.0 (2026-12-01):
 - Waves 1–3 Low-Level Refactoring, Kodi SWIG Hardening & Shared Leaf Completion (service.otaku.rpdev v1.3.0, service.subtitles.otaku.rpdev v1.1.2):
   - Kodi UI & WindowXML SWIG Hardening (Wave 1): Unified `BaseWindow` (`BACK_ACTION_IDS`, `is_back_action`, `update_list_in_place`, `open_modal`, `run_modal`), migrated `anichart_window.py` and all 6 direct `WindowXMLDialog` subclasses onto `BaseWindow` (fixing Android TV Back `216`, `R-56` premature close flag in `menu_order.py`, and artwork sanitization), added `offscreen=True` and batched `addDirectoryItems(..., len(batch))` in `listitem_builder.py` and `service.subtitles.otaku.rpdev`, and extracted `ui/listitem_builder.py` & `ui/kodi_video_db.py` (unifying Kodi 22 `get_database_name('video')` + RO `MyVideos*.db` fallback).

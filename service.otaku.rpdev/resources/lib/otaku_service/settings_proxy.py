@@ -50,6 +50,8 @@ class _SettingsProxy:
     def _get_addon(self):
         if self._addon is None:
             try:
+                if self._addon_id and not migration.is_addon_registered(self._addon_id):
+                    raise RuntimeError(f'Companion add-on {self._addon_id} not registered in AddonManager')
                 self._addon = xbmcaddon.Addon(self._addon_id) if self._addon_id else xbmcaddon.Addon()
             except Exception as e:
                 if self._addon_id and not self._unavailable_warned:
@@ -189,6 +191,8 @@ class _AddonProxy:
     def _get_addon(self):
         if self._cached is None:
             if self._addon_id:
+                if not migration.is_addon_registered(self._addon_id):
+                    raise RuntimeError(f'Companion add-on {self._addon_id} not registered in AddonManager')
                 self._cached = xbmcaddon.Addon(self._addon_id)
             else:
                 self._cached = xbmcaddon.Addon()

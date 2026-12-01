@@ -1,3 +1,8 @@
+Changelog v1.3.1 (2026-12-01):
+- Companion Upgrade-Time AddonManager Registration Guard:
+  - Added `migration.is_addon_registered(addon_id)` (`System.HasAddon(...)` check) across `migration.py`, `settings_proxy.py`, and `service.py` so simultaneous quad-addon upgrades never emit C++ `EXCEPTION: Unknown addon id` errors while Kodi indexes companion add-ons.
+  - Added an idempotent post-readiness `migration.migrate_subtitle_settings()` pass in `service.py` so any migration deferred during the upgrade window completes automatically once all companion add-ons are registered.
+
 Changelog v1.3.0 (2026-12-01):
 - Completed Shared Leaf Infrastructure (Leaves #7-#10, Zero-Plugin & Zero-3rd-Party Isolation):
   - Added `otaku_service/vfs.py` (Leaf #7: dual-URI `special://temp/` `atomic_write_text`, `atomic_write_json`, `atomic_write_bytes`, `clean_art_dict`).
