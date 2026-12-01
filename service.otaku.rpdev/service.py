@@ -112,6 +112,42 @@ def _wait_for_compatible_plugin(monitor, max_wait_s=30.0):
     return None
 
 
+def _import_plugin_modules(monitor, max_wait_s=15.0):
+    """Import plugin UI modules with bounded abort-responsive retry across mid-upgrade add-on swaps."""
+    deadline = time.monotonic() + float(max_wait_s)
+    warned = False
+    _watched = (
+        'resources.lib.ui.control',
+        'resources.lib.ui.database_sync',
+        'resources.lib.ui.domains',
+    )
+    preexisting = {m for m in _watched if m in sys.modules}
+    while not monitor.abortRequested():
+        try:
+            if not migration.is_addon_registered(PLUGIN_ADDON_ID):
+                raise RuntimeError(f'Companion add-on {PLUGIN_ADDON_ID} not registered in AddonManager')
+            from resources.lib.ui import control, database_sync, domains
+            return control, database_sync, domains
+        except (RuntimeError, ImportError, OSError) as exc:
+            for mod_name in _watched:
+                if mod_name not in preexisting:
+                    sys.modules.pop(mod_name, None)
+            if not warned:
+                warned = True
+                try:
+                    xbmc.log(
+                        f'OTAKU RPDEV SERVICE (0): Deferring plugin import during mid-upgrade swap ({exc}); retrying',
+                        xbmc.LOGWARNING,
+                    )
+                except Exception:
+                    pass
+            if time.monotonic() >= deadline:
+                return None
+            if monitor.waitForAbort(1.0):
+                return None
+    return None
+
+
 def run_service_loop(monitor=None, max_wait_s=30.0):
     """Main xbmc.service execution entrypoint (testable without __main__ side effects)."""
     mon = monitor or xbmc.Monitor()
@@ -141,7 +177,16 @@ def run_service_loop(monitor=None, max_wait_s=30.0):
     # Re-run idempotent subtitle migration once companion add-ons are registered after upgrade
     migration.migrate_subtitle_settings()
 
-    from resources.lib.ui import control, database_sync, domains
+    imported = _import_plugin_modules(mon, max_wait_s=min(15.0, float(max_wait_s)))
+    if not imported:
+        if monitor is None:
+            try:
+                del mon
+            except Exception:
+                pass
+        gc.collect()
+        return False
+    control, database_sync, domains = imported
     from otaku_service import daemon, sync
 
     control.log('##################  RUNNING MAINTENANCE  ######################')

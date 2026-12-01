@@ -170,6 +170,27 @@ def _has_resolved_target(item, path, plugin):
     return bool(_resolve_widget_mal_id(item, path or ''))
 
 
+def _is_videos_window_active() -> bool:
+    """Return True when Kodi's MyVideoNav (10025 / videos) container window is active."""
+    try:
+        if xbmc.getCondVisibility('Window.IsActive(videos)'):
+            return True
+    except Exception:
+        pass
+    try:
+        return xbmcgui.getCurrentWindowId() == 10025
+    except Exception:
+        return False
+
+
+def _open_plugin_directory(url: str):
+    """Open a plugin directory cleanly from both MyVideoNav (Container.Update) and Home/widgets (ActivateWindow)."""
+    if _is_videos_window_active():
+        xbmc.executebuiltin(f"Container.Update({url})")
+    else:
+        xbmc.executebuiltin(f"ActivateWindow(Videos,{url},return)")
+
+
 def main():
     arg = sys.argv[1]
     item = sys.listitem
@@ -180,31 +201,31 @@ def main():
             return
         subpath = _extract_subpath(path, plugin, item=item)
         if subpath:
-            xbmc.executebuiltin(f"Container.Update({plugin}/find_recommendations{subpath})")
+            _open_plugin_directory(f"{plugin}/find_recommendations{subpath}")
     elif arg == 'findrelations':
         if not _has_resolved_target(item, path, plugin):
             return
         subpath = _extract_subpath(path, plugin, item=item)
         if subpath:
-            xbmc.executebuiltin(f"Container.Update({plugin}/find_relations{subpath})")
+            _open_plugin_directory(f"{plugin}/find_relations{subpath}")
     elif arg == 'getwatchorder':
         if not _has_resolved_target(item, path, plugin):
             return
         subpath = _extract_subpath(path, plugin, item=item)
         if subpath:
-            xbmc.executebuiltin(f"Container.Update({plugin}/watch_order{subpath})")
+            _open_plugin_directory(f"{plugin}/watch_order{subpath}")
     elif arg == 'viewreviews':
         if not _has_resolved_target(item, path, plugin):
             return
         subpath = _extract_subpath(path, plugin, item=item)
         if subpath:
-            xbmc.executebuiltin(f"Container.Update({plugin}/anime_reviews{subpath})")
+            _open_plugin_directory(f"{plugin}/anime_reviews{subpath}")
     elif arg == 'viewstatistics':
         if not _has_resolved_target(item, path, plugin):
             return
         subpath = _extract_subpath(path, plugin, item=item)
         if subpath:
-            xbmc.executebuiltin(f"Container.Update({plugin}/anime_statistics{subpath})")
+            xbmc.executebuiltin(f"RunPlugin({plugin}/anime_statistics{subpath})")
     elif arg == 'inspectmappings':
         if not _has_resolved_target(item, path, plugin):
             return

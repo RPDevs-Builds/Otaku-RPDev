@@ -208,10 +208,16 @@ class _AddonProxy:
         return self._get_addon().getLocalizedString(string_id)
 
     def getSetting(self, setting_id):
-        return self._get_addon().getSetting(setting_id)
+        try:
+            return self._get_addon().getSetting(setting_id)
+        except Exception:
+            return ''
 
     def setSetting(self, setting_id, value):
-        return self._get_addon().setSetting(str(setting_id or ''), str(value if value is not None else ''))
+        try:
+            return self._get_addon().setSetting(str(setting_id or ''), str(value if value is not None else ''))
+        except Exception:
+            return None
 
     def getSettings(self):
         return _SettingsProxy(self._addon_id)

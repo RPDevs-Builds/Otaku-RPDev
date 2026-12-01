@@ -1697,8 +1697,34 @@ class TestABITriAddonAndKodiParity(unittest.TestCase):
                 li.getVideoInfoTag().setTitle('Episode 4')
                 li.getVideoInfoTag().setTvShowTitle('Frieren')
 
-                cmds_rec = invoke_context_action('findrecommendations', li)
-                self.assertEqual(cmds_rec, ['Container.Update(plugin://plugin.video.otaku.rpdev/find_recommendations/play/52991/4)'])
+                # Home screen widget (window 10000) uses ActivateWindow(Videos,...,return) for directory actions
+                cmds_rec_home = invoke_context_action('findrecommendations', li)
+                self.assertEqual(
+                    cmds_rec_home,
+                    ['ActivateWindow(Videos,plugin://plugin.video.otaku.rpdev/find_recommendations/play/52991/4,return)'],
+                )
+                cmds_wo_home = invoke_context_action('getwatchorder', li)
+                self.assertEqual(
+                    cmds_wo_home,
+                    ['ActivateWindow(Videos,plugin://plugin.video.otaku.rpdev/watch_order/play/52991/4,return)'],
+                )
+                # Inside MyVideoNav (window 10025) uses in-place Container.Update(...)
+                with patch('xbmcgui.getCurrentWindowId', return_value=10025):
+                    cmds_rec = invoke_context_action('findrecommendations', li)
+                    self.assertEqual(
+                        cmds_rec,
+                        ['Container.Update(plugin://plugin.video.otaku.rpdev/find_recommendations/play/52991/4)'],
+                    )
+                    cmds_wo = invoke_context_action('getwatchorder', li)
+                    self.assertEqual(
+                        cmds_wo,
+                        ['Container.Update(plugin://plugin.video.otaku.rpdev/watch_order/play/52991/4)'],
+                    )
+                # View Statistics opens a modal dialog -> RunPlugin works from both Home widgets and Videos
+                self.assertEqual(
+                    invoke_context_action('viewstatistics', li),
+                    ['RunPlugin(plugin://plugin.video.otaku.rpdev/anime_statistics/play/52991/4)'],
+                )
 
                 cmds_re = invoke_context_action('rescrape', li)
                 self.assertIn('PlayMedia(plugin://plugin.video.otaku.rpdev/play/52991/4?', cmds_re[0])

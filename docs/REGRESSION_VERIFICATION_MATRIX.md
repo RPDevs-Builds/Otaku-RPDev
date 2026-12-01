@@ -117,7 +117,7 @@ Every test in [`tests/lint/test_ast_integrity.py`](../tests/lint/test_ast_integr
 | `AGENTS.md` context-budget size | **19,300 bytes** | `< 19,500 B` soft warn / `< 22,000 B` hard fail | `test_docs_and_customizations.py:67-81` |
 | `plugin.video.otaku.rpdev/news.txt` divider width | **32 chars** | `<= 32 chars` (`=` / `-` lines) | `test_docs_and_customizations.py:132-141` |
 | Add-on root `poster.png` / `icon.png` sizes (all 4 add-ons) | `< 350 KB` / `< 150 KB` | `< 350 KB` poster / `< 150 KB` icon + PNG magic | `test_ast_integrity.py:687-696` |
-| `docs/CONCERNS.md` review cursor | **`2026-12-01 15:19:57.220`** / **`129386`** | Valid timestamp + non-negative offset | `test_docs_and_customizations.py:143-155` |
+| `docs/CONCERNS.md` review cursor | **`2026-12-01 16:15:05.874`** / **`159023`** | Valid timestamp + non-negative offset | `test_docs_and_customizations.py:143-155` |
 | Companion `addon.xml` <-> `changelog.txt` version parity | `1.2.1` / `1.0.50` / `1.1.1` | Exact line-1 `Changelog v<ver>` match | `test_docs_and_customizations.py:222-238` |
 | **Coverage `--fail-below 65` threshold parity (all 9 files)** | **`65`** in 9/9 files | Exact `65.0` across every file below | `test_docs_and_customizations.py:152-176` |
 

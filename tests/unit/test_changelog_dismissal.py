@@ -88,8 +88,11 @@ class TestDefaultPyChangelogDeferral(unittest.TestCase):
     def _run_root_default(
         self,
         *,
+        route_path='',
+        query_str='',
         showchangelog=0,
         addon_visible=True,
+        interactive_nav=None,
         modal_active=False,
         skinsettings_active=False,
         is_playing=False,
@@ -115,14 +118,16 @@ class TestDefaultPyChangelogDeferral(unittest.TestCase):
             return False
 
         def _restore_plugin_argv():
-            sys.argv[0] = f'plugin://{control.ADDON_ID}/'
+            sys.argv[0] = f'plugin://{control.ADDON_ID}/{route_path}'
 
+        is_inter = (addon_visible and not modal_active) if interactive_nav is None else interactive_nav
         orig_argv = list(sys.argv)
         try:
-            sys.argv = [f'plugin://{control.ADDON_ID}/', '1', '']
+            sys.argv = [f'plugin://{control.ADDON_ID}/{route_path}', '1', query_str]
             with patch.object(control, 'init_session', side_effect=_restore_plugin_argv), \
                  patch.object(control, 'cleanup'), \
                  patch.object(control, 'is_addon_visible', return_value=addon_visible), \
+                 patch.object(control, 'is_interactive_video_nav', return_value=is_inter), \
                  patch.object(control, 'has_active_modal_dialog', return_value=modal_active), \
                  patch.object(control, 'getSetting', side_effect=_get_setting), \
                  patch.object(control, 'setSetting', side_effect=_set_setting), \
@@ -179,6 +184,29 @@ class TestDefaultPyChangelogDeferral(unittest.TestCase):
         self.assertEqual(store['version'], control.ADDON_VERSION)
         self.assertEqual(store['otaku.version'], control.ADDON_VERSION)
         self.assertFalse(any('change_log' in c for c in exec_calls))
+
+    def test_root_launch_with_kodi_content_type_video_or_reload_query_triggers_changelog(self):
+        """v6.10.3 regression: Kodi passes ?content_type=video on interactive video plugin launches
+        and skins pass ?reload=...; both must still be recognized as root launches."""
+        for qs in ('?content_type=video', '?reload=1700000000', '?content_type=video&reload=42'):
+            with self.subTest(query=qs):
+                store, _, exec_calls = self._run_root_default(query_str=qs, addon_visible=True)
+                self.assertEqual(store['changelog.version'], control.ADDON_VERSION)
+                self.assertTrue(any('change_log' in c for c in exec_calls))
+
+    def test_top_level_menu_shortcut_triggers_changelog_only_when_interactive_video_nav(self):
+        """Interactive MyVideoNav entry into tv_shows triggers ChangeLog; background widget tv_shows defers."""
+        store_bg, _, exec_bg = self._run_root_default(
+            route_path='tv_shows', addon_visible=False, interactive_nav=False
+        )
+        self.assertEqual(store_bg['changelog.version'], '6.10.0')
+        self.assertFalse(any('change_log' in c for c in exec_bg))
+
+        store_fg, _, exec_fg = self._run_root_default(
+            route_path='tv_shows', addon_visible=True, interactive_nav=True
+        )
+        self.assertEqual(store_fg['changelog.version'], control.ADDON_VERSION)
+        self.assertTrue(any('change_log' in c for c in exec_fg))
 
 
 if __name__ == '__main__':

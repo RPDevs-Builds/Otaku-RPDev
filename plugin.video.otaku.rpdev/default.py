@@ -70,15 +70,33 @@ if __name__ == "__main__":
             except Exception:
                 pass
         else:
-            # Show changelog modal after the root directory invoker finishes if version changed
-            is_root = (plugin_url in ('', '/', 'plugin://plugin.video.otaku.rpdev/', 'plugin://plugin.video.otaku.rpdev') and not plugin_params)
+            # Show changelog modal after the root (or interactive top-level menu) directory invoker finishes if version changed.
+            # Ignore benign Kodi/skin launch query params (?content_type=video from <provides>video</provides>, ?reload=...).
+            _benign_root_params = ('content_type', 'reload')
+            _non_benign_params = {
+                k: v for k, v in (plugin_params or {}).items()
+                if k not in _benign_root_params
+            }
+            is_root = (
+                plugin_url in ('', '/', f'plugin://{control.ADDON_ID}/', f'plugin://{control.ADDON_ID}')
+                and not _non_benign_params
+            )
+            _top_level_menus = (
+                'movies', 'tv_shows', 'tv_shorts', 'specials', 'ovas', 'onas', 'music',
+                'watchlist', 'tools', 'search_history',
+            )
+            is_interactive_entry = is_root or (
+                _route_key in _top_level_menus and control.is_interactive_video_nav()
+            )
             current_ver = control.ADDON_VERSION
             saved_ver = control.getSetting('changelog.version') or control.getSetting('version')
-            if is_root and current_ver != saved_ver:
-                if control.getInt('showchangelog') != 0:
+            if is_interactive_entry and current_ver != saved_ver:
+                show_cl = control.getInt('showchangelog')
+                if show_cl != 0:
                     control.setSetting('changelog.version', current_ver)
                     control.setSetting('version', current_ver)
                     control.setSetting('otaku.version', current_ver)
+                    control.log(f'ChangeLog: auto-show disabled (showchangelog={show_cl}), marked v{current_ver} seen', 'info')
                 elif (
                     control.is_addon_visible()
                     and not control.has_active_modal_dialog()
@@ -88,6 +106,7 @@ if __name__ == "__main__":
                     control.setSetting('changelog.version', current_ver)
                     control.setSetting('version', current_ver)
                     control.setSetting('otaku.version', current_ver)
+                    control.log(f'ChangeLog: auto-dispatching for v{current_ver} (prev={saved_ver}, route={plugin_url!r})', 'info')
                     control.xbmc.executebuiltin(f'RunPlugin(plugin://{control.ADDON_ID}/change_log)')
             elif is_root and control.getSetting('otaku.version') != current_ver:
                 control.setSetting('changelog.version', current_ver)

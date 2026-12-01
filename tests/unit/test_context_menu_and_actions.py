@@ -102,6 +102,82 @@ class TestContextMenuAndActions(unittest.TestCase):
             if sys.path[0] == os.path.join(self.repo_root, "context.otaku.rpdev"):
                 sys.path.pop(0)
 
+    def test_context_directory_actions_use_activate_window_on_home_widgets_and_container_update_in_videos(self):
+        """v6.10.3 / context v1.0.51 regression: Get Watch Order, Find Recommendations, Find Relations,
+        and View Reviews use ActivateWindow(Videos,...,return) from Home screen widgets (window 10000)
+        and Container.Update(...) inside MyVideoNav (10025); View Statistics uses RunPlugin everywhere."""
+        import importlib.util
+        import xbmc
+        import xbmcgui
+
+        spec = importlib.util.spec_from_file_location('otaku_context_default_test', self.context_default_py)
+        ctx_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ctx_mod)
+
+        li_otaku = xbmcgui.ListItem('Show', path='plugin://plugin.video.otaku.rpdev/animes/30363/')
+        li_ext = xbmcgui.ListItem('Ext Show', path='videodb://tvshows/titles/1/')
+        li_ext.setProperty('mal_id', '30363')
+
+        orig_argv = list(sys.argv)
+        orig_li = getattr(sys, 'listitem', None)
+        try:
+            # 1) Home screen widget (window 10000, videos inactive) -> ActivateWindow(Videos,...,return)
+            for action, route in (
+                ('getwatchorder', 'watch_order/animes/30363/'),
+                ('findrecommendations', 'find_recommendations/animes/30363/'),
+                ('findrelations', 'find_relations/animes/30363/'),
+                ('viewreviews', 'anime_reviews/animes/30363/'),
+            ):
+                sys.argv = ['default.py', action]
+                sys.listitem = li_otaku
+                with patch.object(xbmc, 'getCondVisibility', return_value=False), \
+                     patch.object(xbmcgui, 'getCurrentWindowId', return_value=10000), \
+                     patch.object(xbmc, 'executebuiltin') as mock_exec:
+                    ctx_mod.main()
+                mock_exec.assert_called_once_with(
+                    f'ActivateWindow(Videos,plugin://plugin.video.otaku.rpdev/{route},return)'
+                )
+
+            # 2) External Home widget carrying Property(mal_id) -> resolves /30363 cleanly with ActivateWindow
+            sys.argv = ['default.py', 'getwatchorder']
+            sys.listitem = li_ext
+            with patch.object(xbmc, 'getCondVisibility', return_value=False), \
+                 patch.object(xbmcgui, 'getCurrentWindowId', return_value=10000), \
+                 patch.object(xbmc, 'executebuiltin') as mock_exec:
+                ctx_mod.main()
+            mock_exec.assert_called_once_with(
+                'ActivateWindow(Videos,plugin://plugin.video.otaku.rpdev/watch_order/30363,return)'
+            )
+
+            # 3) Inside MyVideoNav (10025) -> Container.Update(...)
+            sys.argv = ['default.py', 'getwatchorder']
+            sys.listitem = li_otaku
+            with patch.object(xbmc, 'getCondVisibility', return_value=True), \
+                 patch.object(xbmcgui, 'getCurrentWindowId', return_value=10025), \
+                 patch.object(xbmc, 'executebuiltin') as mock_exec:
+                ctx_mod.main()
+            mock_exec.assert_called_once_with(
+                'Container.Update(plugin://plugin.video.otaku.rpdev/watch_order/animes/30363/)'
+            )
+
+            # 4) View Statistics (modal dialog) -> RunPlugin on Home widgets too
+            sys.argv = ['default.py', 'viewstatistics']
+            sys.listitem = li_otaku
+            with patch.object(xbmc, 'getCondVisibility', return_value=False), \
+                 patch.object(xbmcgui, 'getCurrentWindowId', return_value=10000), \
+                 patch.object(xbmc, 'executebuiltin') as mock_exec:
+                ctx_mod.main()
+            mock_exec.assert_called_once_with(
+                'RunPlugin(plugin://plugin.video.otaku.rpdev/anime_statistics/animes/30363/)'
+            )
+        finally:
+            sys.argv = orig_argv
+            if orig_li is None:
+                if hasattr(sys, 'listitem'):
+                    delattr(sys, 'listitem')
+            else:
+                sys.listitem = orig_li
+
     def test_database_get_unique_ids_and_mappings_resilience(self):
         """Ensure get_unique_ids and get_mappings unconditionally return dicts, never None."""
         # Test with None inputs

@@ -240,6 +240,43 @@ class TestServiceUpgradeRaceAndCleanup(unittest.TestCase):
             if os.path.exists(concerns_path):
                 os.remove(concerns_path)
 
+    def test_addon_proxy_and_service_import_survive_mid_upgrade_plugin_swap(self):
+        """v6.10.3 regression: _AddonProxy.getSetting/setSetting fail soft and service._import_plugin_modules
+        retries across transient mid-swap AddonManager unregistration without crashing the service daemon."""
+        from otaku_service import settings_proxy
+
+        # 1) Layer 2: _AddonProxy fails soft when companion is transiently unregistered
+        proxy = settings_proxy._AddonProxy('plugin.video.otaku.rpdev')
+        with patch('otaku_service.migration.is_addon_registered', return_value=False):
+            self.assertEqual(proxy.getSetting('interface.icons'), '')
+            self.assertIsNone(proxy.setSetting('interface.icons', 'Default'))
+
+        # 2) Layer 3: _import_plugin_modules retries across transient unregistration and succeeds once registered
+        svc_mod = _load_service_entrypoint()
+        reg_checks = {'n': 0}
+
+        def _flaky_registered(aid):
+            reg_checks['n'] += 1
+            return reg_checks['n'] >= 2
+
+        mock_mon = MagicMock()
+        mock_mon.abortRequested.return_value = False
+        mock_mon.waitForAbort.return_value = False
+        with patch('otaku_service.migration.is_addon_registered', side_effect=_flaky_registered):
+            res = svc_mod._import_plugin_modules(mock_mon, max_wait_s=5.0)
+        self.assertIsNotNone(res)
+        self.assertEqual(len(res), 3)
+        self.assertEqual(reg_checks['n'], 2)
+        mock_mon.waitForAbort.assert_called_once_with(1.0)
+
+        # 3) Negative: aborts immediately if Kodi requests shutdown during swap retry
+        mock_mon_abort = MagicMock()
+        mock_mon_abort.abortRequested.return_value = False
+        mock_mon_abort.waitForAbort.return_value = True
+        with patch('otaku_service.migration.is_addon_registered', return_value=False):
+            res_abort = svc_mod._import_plugin_modules(mock_mon_abort, max_wait_s=5.0)
+        self.assertIsNone(res_abort)
+
 
 class TestAnimePaheMirrorFallbackAndFlareSolverr(unittest.TestCase):
     """Item #2: AnimePahe rotates mirrors + translate.goog with 900s cooldown & attempts FlareSolverr on CF 403."""

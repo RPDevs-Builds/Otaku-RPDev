@@ -1,7 +1,23 @@
 ========================
+[B]OTAKU RPDEV v6.10.3[/B]
+Widget Context & Update Fixes
+========================
+
+v6.10.3 Highlights:
+  * Home Widget Context Menu Fix (context v1.0.51): Get Watch
+    Order, Find Recommendations, Find Relations, View Reviews,
+    and View Statistics now open properly from Home Screen
+    widgets instead of silently doing nothing.
+  * Post-Update ChangeLog Popup Fix: Recognizes Kodi's standard
+    ?content_type=video launch parameter and direct top-level
+    category shortcuts so ChangeLog pops up on first launch.
+  * Mid-Upgrade Service Safety (service v1.3.3): Retries plugin
+    module imports cleanly across simultaneous quad-addon swaps.
+
+--------------------------------
 [B]OTAKU RPDEV v6.10.2[/B]
 ChangeLog & Service Teardown
-========================
+--------------------------------
 
 v6.10.2 Highlights:
   * Auto ChangeLog Popup Fix: Background Home widgets and

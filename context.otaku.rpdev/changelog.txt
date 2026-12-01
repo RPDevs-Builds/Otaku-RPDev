@@ -1,3 +1,7 @@
+Changelog v1.0.51 (2026-12-01):
+- Fix Get Watch Order, Find Recommendations, Find Relations, and View Reviews from Home Screen widgets by dispatching ActivateWindow(Videos,...,return) when outside MyVideoNav (Window 10025) and keeping Container.Update(...) inside Videos
+- Route View Statistics (modal dialog) via RunPlugin(...) so it opens cleanly from both Home widgets and in-addon listings
+
 Changelog v1.0.50 (2026-11-26):
 - Consolidate release-group pinning & exclusion into Series Playback Profile and remove the redundant pinreleasegroup context menu item (18 context actions)
 - Honor the new Settings > Context Customization > Series Playback Profile toggle (context.otaku.seriesprofile) cleanly

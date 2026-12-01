@@ -1,3 +1,8 @@
+Changelog v1.3.3 (2026-12-01):
+- Mid-Upgrade Plugin Swap Import-Race Guard:
+  - Made `_AddonProxy.getSetting()` and `_AddonProxy.setSetting()` in `otaku_service/settings_proxy.py` fail soft during transient Kodi `AddonManager` add-on swaps instead of raising unhandled `RuntimeError`.
+  - Added `_import_plugin_modules()` bounded 15s abort-responsive retry loop in `service.py` (evicting half-loaded `resources.lib.ui.*` entries on retry) so simultaneous `plugin.video.otaku.rpdev` upgrades never terminate the background service daemon.
+
 Changelog v1.3.2 (2026-12-01):
 - Deterministic SWIG Proxy Teardown & Standalone Router Cleanup:
   - Added `SettingsRouter.cleanup()` in `otaku_service/settings_proxy.py` and `cleanup_proxies()` in `otaku_service/sync.py` to release standalone `SettingsRouter` SWIG handles (`Addon`, `Settings`, `Window`) created during mixed-version upgrades.
