@@ -75,16 +75,19 @@ if __name__ == "__main__":
             current_ver = control.ADDON_VERSION
             saved_ver = control.getSetting('changelog.version') or control.getSetting('version')
             if is_root and current_ver != saved_ver:
-                control.setSetting('changelog.version', current_ver)
-                control.setSetting('version', current_ver)
-                control.setSetting('otaku.version', current_ver)
-                if (
-                    control.getInt('showchangelog') == 0
-                    and control.is_addon_visible()
+                if control.getInt('showchangelog') != 0:
+                    control.setSetting('changelog.version', current_ver)
+                    control.setSetting('version', current_ver)
+                    control.setSetting('otaku.version', current_ver)
+                elif (
+                    control.is_addon_visible()
                     and not control.has_active_modal_dialog()
                     and not control.xbmc.getCondVisibility('Window.IsActive(skinsettings)')
                     and not control.xbmc.Player().isPlaying()
                 ):
+                    control.setSetting('changelog.version', current_ver)
+                    control.setSetting('version', current_ver)
+                    control.setSetting('otaku.version', current_ver)
                     control.xbmc.executebuiltin(f'RunPlugin(plugin://{control.ADDON_ID}/change_log)')
             elif is_root and control.getSetting('otaku.version') != current_ver:
                 control.setSetting('changelog.version', current_ver)

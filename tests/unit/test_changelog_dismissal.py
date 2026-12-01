@@ -20,10 +20,15 @@ if _TESTS_DIR not in sys.path:
 
 import conftest  # Centralized Kodi mock harness  # noqa: F401
 
+import runpy
 import unittest
 from unittest.mock import MagicMock, patch
 
+from resources.lib.ui import control
 from resources.lib.windows.textviewer import TextViewerXML
+
+_PLUGIN_ROOT = os.path.abspath(os.path.join(_TEST_DIR, '..', '..', 'plugin.video.otaku.rpdev'))
+_DEFAULT_PY = os.path.join(_PLUGIN_ROOT, 'default.py')
 
 
 class TestChangelogDismissal(unittest.TestCase):
@@ -75,6 +80,105 @@ class TestChangelogDismissal(unittest.TestCase):
         viewer.onClick(2062)
         self.assertTrue(viewer.actioned)
         viewer.close.assert_called_once()
+
+
+class TestDefaultPyChangelogDeferral(unittest.TestCase):
+    """v6.10.2 regression: default.py defers changelog.version writes until popup is eligible (or showchangelog != 0)."""
+
+    def _run_root_default(
+        self,
+        *,
+        showchangelog=0,
+        addon_visible=True,
+        modal_active=False,
+        skinsettings_active=False,
+        is_playing=False,
+        initial_saved_ver='6.10.0',
+    ):
+        store = {
+            'changelog.version': initial_saved_ver,
+            'version': initial_saved_ver,
+            'otaku.version': initial_saved_ver,
+        }
+        writes = []
+
+        def _get_setting(k, *a, **kw):
+            return store.get(k, '')
+
+        def _set_setting(k, v, *a, **kw):
+            store[k] = str(v)
+            writes.append((k, str(v)))
+
+        def _get_cond(cond):
+            if cond == 'Window.IsActive(skinsettings)':
+                return skinsettings_active
+            return False
+
+        def _restore_plugin_argv():
+            sys.argv[0] = f'plugin://{control.ADDON_ID}/'
+
+        orig_argv = list(sys.argv)
+        try:
+            sys.argv = [f'plugin://{control.ADDON_ID}/', '1', '']
+            with patch.object(control, 'init_session', side_effect=_restore_plugin_argv), \
+                 patch.object(control, 'cleanup'), \
+                 patch.object(control, 'is_addon_visible', return_value=addon_visible), \
+                 patch.object(control, 'has_active_modal_dialog', return_value=modal_active), \
+                 patch.object(control, 'getSetting', side_effect=_get_setting), \
+                 patch.object(control, 'setSetting', side_effect=_set_setting), \
+                 patch.object(control, 'getInt', side_effect=lambda k, *a, **kw: showchangelog if k == 'showchangelog' else 0), \
+                 patch.object(control, 'getBool', return_value=False), \
+                 patch.object(control.xbmc, 'getCondVisibility', side_effect=_get_cond), \
+                 patch.object(control.xbmc.Player, 'isPlaying', return_value=is_playing), \
+                 patch.object(control.xbmc, 'executebuiltin') as mock_exec, \
+                 patch('resources.lib.ui.router.router_process'):
+                runpy.run_path(_DEFAULT_PY, run_name='__main__')
+            return store, writes, [str(c) for c in mock_exec.call_args_list]
+        finally:
+            sys.argv = orig_argv
+
+    def test_background_widget_defers_changelog_version_without_consuming(self):
+        store, writes, exec_calls = self._run_root_default(addon_visible=False)
+        self.assertEqual(store['changelog.version'], '6.10.0')
+        self.assertEqual(store['version'], '6.10.0')
+        self.assertFalse(any(k == 'changelog.version' for k, _ in writes))
+        self.assertFalse(any('change_log' in c for c in exec_calls))
+
+    def test_active_modal_skinsettings_or_playback_defers_changelog_version(self):
+        for scenario, kw in (
+            ('modal', {'modal_active': True}),
+            ('skinsettings', {'skinsettings_active': True}),
+            ('playing', {'is_playing': True}),
+        ):
+            with self.subTest(scenario=scenario):
+                store, writes, exec_calls = self._run_root_default(**kw)
+                self.assertEqual(store['changelog.version'], '6.10.0')
+                self.assertEqual(store['version'], '6.10.0')
+                self.assertFalse(any(k == 'changelog.version' for k, _ in writes))
+                self.assertFalse(any('change_log' in c for c in exec_calls))
+
+    def test_interactive_root_visit_after_deferral_launches_and_marks_seen(self):
+        # 1) Background Home widget refresh leaves changelog.version unconsumed
+        store_bg, _, exec_bg = self._run_root_default(addon_visible=False, initial_saved_ver='6.10.0')
+        self.assertEqual(store_bg['changelog.version'], '6.10.0')
+        self.assertFalse(any('change_log' in c for c in exec_bg))
+
+        # 2) Subsequent interactive root visit triggers ChangeLog popup and stamps current version
+        store_fg, _, exec_fg = self._run_root_default(
+            addon_visible=True,
+            initial_saved_ver=store_bg['changelog.version'],
+        )
+        self.assertEqual(store_fg['changelog.version'], control.ADDON_VERSION)
+        self.assertEqual(store_fg['version'], control.ADDON_VERSION)
+        self.assertEqual(store_fg['otaku.version'], control.ADDON_VERSION)
+        self.assertTrue(any('change_log' in c for c in exec_fg))
+
+    def test_showchangelog_disabled_marks_seen_immediately_without_launching(self):
+        store, _, exec_calls = self._run_root_default(showchangelog=1, addon_visible=False)
+        self.assertEqual(store['changelog.version'], control.ADDON_VERSION)
+        self.assertEqual(store['version'], control.ADDON_VERSION)
+        self.assertEqual(store['otaku.version'], control.ADDON_VERSION)
+        self.assertFalse(any('change_log' in c for c in exec_calls))
 
 
 if __name__ == '__main__':

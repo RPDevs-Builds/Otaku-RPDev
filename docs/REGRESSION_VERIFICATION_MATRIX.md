@@ -76,7 +76,7 @@ Every test in [`tests/lint/test_ast_integrity.py`](../tests/lint/test_ast_integr
 | 2 | `test_project_skills_have_valid_frontmatter` (`L83`) | `.agents/skills/*/SKILL.md` (`>= 3` skills; `4` live): YAML `---\n...\n---\n`, `name == folder_name`, regex `r'^[a-z0-9-]+$'`, `len(description) >= 25`. |
 | 3 | `test_markdown_relative_links_resolve` (`L97`) | `README.md`, `AGENTS.md`, `CHANGEREPORT.md`, `docs/*.md`, `docs/teamwork/**/*.md`, `.agents/skills/*/SKILL.md` (floor `>= 15` files). Strips fenced code blocks, extracts links via `r'(?<!!)\[[^\]]+\]\(([^)]+)\)'`, ignores `http(s)://`, `mailto:`, `#`, `file://`, `plugin://`, and verifies `os.path.exists(resolved)` (NOTE: in CI clean clones, links MUST target git-tracked files only!). |
 | 4 | `test_news_txt_dividers_fit_textviewer_width` (`L132`) | [`plugin.video.otaku.rpdev/news.txt`](../plugin.video.otaku.rpdev/news.txt): lines consisting solely of `=`/`-` must have length `<= 32` chars (live max: **32**). |
-| 5 | `test_concerns_md_has_valid_review_cursor` (`L143`) | [`docs/CONCERNS.md`](CONCERNS.md): must match `r'\*\*Next review offset\*\*\s*\|\s*\*\*(\d+)\*\*'` with integer `>= 0` (live cursor: **`309114`**). |
+| 5 | `test_concerns_md_has_valid_review_cursor` (`L143`) | [`docs/CONCERNS.md`](CONCERNS.md): must match both primary `Last line reviewed` timestamp (`YYYY-MM-DD HH:MM:SS[.mmm]`) and same-session `r'\*\*Next review offset\*\*\s*\|\s*\*\*(\d+)\*\*'` (`>= 0`). |
 | 6 | `test_coverage_fail_below_threshold_parity_across_ci_scripts_and_docs` (`L152`) | Regex `r'--fail-below["\',=\s]+(\d+(?:\.\d+)?)'` must exist and equal **`65.0`** across all **9** files listed in Section 4. |
 | 7 | `test_concern_patterns_in_audit_onn_logs_align_with_concerns_md` (`L178`) | Cross-checks all **8** `CONCERN_PATTERNS` keys (`C-06`, `C-11`, `C-14`, `C-34`, `C-35`, `C-36`, `C-37`, `C-38`) in [`scripts/audit_onn_logs.py`](../scripts/audit_onn_logs.py) against table rows in [`docs/CONCERNS.md`](CONCERNS.md) + domain keywords (`CHANGE_LOG`, `subtitle parser`, `peer(56)`, `resolve_silent`, `wlf_auth`). |
 | 8 | `test_plans_md_numbered_sections_are_sequential` (`L208`) | [`docs/PLANS.md`](PLANS.md): top-level `^##\s+(\d+)\.\s+` headings (`>= 7`) must be strictly `1..N` with zero skipped numbers. |
@@ -117,7 +117,7 @@ Every test in [`tests/lint/test_ast_integrity.py`](../tests/lint/test_ast_integr
 | `AGENTS.md` context-budget size | **19,300 bytes** | `< 19,500 B` soft warn / `< 22,000 B` hard fail | `test_docs_and_customizations.py:67-81` |
 | `plugin.video.otaku.rpdev/news.txt` divider width | **32 chars** | `<= 32 chars` (`=` / `-` lines) | `test_docs_and_customizations.py:132-141` |
 | Add-on root `poster.png` / `icon.png` sizes (all 4 add-ons) | `< 350 KB` / `< 150 KB` | `< 350 KB` poster / `< 150 KB` icon + PNG magic | `test_ast_integrity.py:687-696` |
-| `docs/CONCERNS.md` Next review offset | **`309114`** | Valid non-negative integer | `test_docs_and_customizations.py:143-150` |
+| `docs/CONCERNS.md` review cursor | **`2026-12-01 15:19:57.220`** / **`129386`** | Valid timestamp + non-negative offset | `test_docs_and_customizations.py:143-155` |
 | Companion `addon.xml` <-> `changelog.txt` version parity | `1.2.1` / `1.0.50` / `1.1.1` | Exact line-1 `Changelog v<ver>` match | `test_docs_and_customizations.py:222-238` |
 | **Coverage `--fail-below 65` threshold parity (all 9 files)** | **`65`** in 9/9 files | Exact `65.0` across every file below | `test_docs_and_customizations.py:152-176` |
 

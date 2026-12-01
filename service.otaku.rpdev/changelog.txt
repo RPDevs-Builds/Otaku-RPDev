@@ -1,3 +1,9 @@
+Changelog v1.3.2 (2026-12-01):
+- Deterministic SWIG Proxy Teardown & Standalone Router Cleanup:
+  - Added `SettingsRouter.cleanup()` in `otaku_service/settings_proxy.py` and `cleanup_proxies()` in `otaku_service/sync.py` to release standalone `SettingsRouter` SWIG handles (`Addon`, `Settings`, `Window`) created during mixed-version upgrades.
+  - Hardened `otaku_service/daemon.py:_shutdown_cleanup()` to detach `multipage_worker.monitor`, release `control._settings_router` & `_sync` standalone proxies defensively, and run `gc.collect()`.
+  - Hardened `service.py` early-exit and `finally:` teardown order (deleting `multipage_worker`, `svc_monitor`, and `mon` before final proxy sweep + `gc.collect()`) and wrapped transient `Addon`/`Settings` handles in `otaku_service/migration.py` with `try...finally`.
+
 Changelog v1.3.1 (2026-12-01):
 - Companion Upgrade-Time AddonManager Registration Guard:
   - Added `migration.is_addon_registered(addon_id)` (`System.HasAddon(...)` check) across `migration.py`, `settings_proxy.py`, and `service.py` so simultaneous quad-addon upgrades never emit C++ `EXCEPTION: Unknown addon id` errors while Kodi indexes companion add-ons.

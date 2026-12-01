@@ -63,6 +63,18 @@ def _default_settings():
     return _STANDALONE_SETTINGS
 
 
+def cleanup_proxies():
+    """Release any standalone SettingsRouter SWIG proxies created before/without host hooks."""
+    global _STANDALONE_SETTINGS
+    router = _STANDALONE_SETTINGS
+    _STANDALONE_SETTINGS = None
+    if router is not None:
+        try:
+            router.cleanup()
+        except Exception:
+            pass
+
+
 def _default_is_standby():
     if not _default_settings().getBool('general.standby_throttling', True):
         return False

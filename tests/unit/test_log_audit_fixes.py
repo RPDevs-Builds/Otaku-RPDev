@@ -70,11 +70,175 @@ class TestServiceUpgradeRaceAndCleanup(unittest.TestCase):
         mock_mon.waitForAbort.assert_called_once_with(1.0)
 
     def test_shutdown_cleanup_releases_kodi_swig_proxies(self):
-        with patch.object(control, 'release_kodi_proxies') as mock_release, \
-             patch.object(database, 'checkpoint_databases'), \
-             patch.object(database, 'close_all_connections'):
-            svc_daemon._shutdown_cleanup(multipage_worker=None)
-        mock_release.assert_called_once()
+        from otaku_service import sync as _sync
+        worker = MagicMock()
+        worker.monitor = MagicMock()
+        standalone = _sync._default_settings()
+        standalone.homeWindow._cached = MagicMock()
+        standalone.service_settings._addon = MagicMock()
+        standalone.service_settings._cached = MagicMock()
+        try:
+            with patch.object(control, 'release_kodi_proxies') as mock_release, \
+                 patch.object(database, 'checkpoint_databases'), \
+                 patch.object(database, 'close_all_connections'), \
+                 patch.object(svc_daemon.gc, 'collect') as mock_gc:
+                svc_daemon._shutdown_cleanup(multipage_worker=worker)
+            mock_release.assert_called_once()
+            worker.stop.assert_called_once()
+            worker.join.assert_called_once_with(timeout=1.0)
+            self.assertIsNone(worker.monitor)
+            # Even when control.release_kodi_proxies is mocked/older, _shutdown_cleanup still cleans _sync standalone proxies
+            self.assertIsNone(_sync._STANDALONE_SETTINGS)
+            self.assertIsNone(standalone.homeWindow._cached)
+            self.assertIsNone(standalone.service_settings._addon)
+            self.assertIsNone(standalone.service_settings._cached)
+            mock_gc.assert_called_once()
+        finally:
+            _sync.cleanup_proxies()
+
+    def test_service_run_loop_leaves_zero_surviving_swig_handles_on_normal_and_early_exit(self):
+        import gc
+        import time
+        from otaku_service import sync as _sync
+
+        class _TrackedSettings:
+            def __init__(self, aid):
+                self.aid = aid
+
+            def getBool(self, k):
+                return False
+
+            def getInt(self, k):
+                return int(time.time()) if k.startswith('update.time.') else 0
+
+            def getNumber(self, k):
+                return 0.0
+
+            def getString(self, k):
+                return ''
+
+            def getStringList(self, k):
+                return []
+
+            def getBoolList(self, k):
+                return []
+
+            def getIntList(self, k):
+                return []
+
+            def getNumberList(self, k):
+                return []
+
+            def setBool(self, k, v):
+                return True
+
+            def setInt(self, k, v):
+                return True
+
+            def setString(self, k, v):
+                return True
+
+        class _TrackedAddon:
+            def __init__(self, aid=None):
+                self.aid = aid or 'service.otaku.rpdev'
+
+            def getSettings(self):
+                return _TrackedSettings(self.aid)
+
+            def getAddonInfo(self, k):
+                if k == 'id':
+                    return self.aid
+                if k == 'path':
+                    return _PLUGIN_ROOT if self.aid == 'plugin.video.otaku.rpdev' else _REPO_ROOT
+                return ''
+
+        class _TrackedWindow:
+            _props = {}
+
+            def __init__(self, wid=10000):
+                self.wid = wid
+
+            def getProperty(self, k):
+                return self._props.get(k, '')
+
+            def setProperty(self, k, v):
+                self._props[k] = str(v)
+
+            def clearProperty(self, k):
+                self._props.pop(k, None)
+
+        svc_mod = _load_service_entrypoint()
+
+        # 1) Early-exit abort when plugin is not ready leaves 0 tracked Addon/Settings/Window handles
+        with patch.object(svc_mod.xbmcaddon, 'Addon', _TrackedAddon), \
+             patch('otaku_service.migration.xbmcaddon.Addon', _TrackedAddon), \
+             patch.object(svc_mod, '_wait_for_compatible_plugin', return_value=None):
+            res_early = svc_mod.run_service_loop(monitor=None, max_wait_s=0.1)
+        self.assertFalse(res_early)
+        surviving_early = [o for o in gc.get_objects() if isinstance(o, (_TrackedAddon, _TrackedSettings, _TrackedWindow))]
+        self.assertEqual(surviving_early, [], f"Leaked SWIG handles on early exit: {surviving_early}")
+
+        # 2) Normal service loop exit after standalone sync settings instantiated leaves 0 tracked handles
+        class _OneTickMonitor(svc_daemon.Monitor):
+            def __init__(self):
+                super().__init__()
+                self._ticks = 0
+
+            def abortRequested(self):
+                return self._ticks >= 1
+
+            def waitForAbort(self, t=0):
+                self._ticks += 1
+                return True
+
+        control.release_kodi_proxies()
+        with patch.object(svc_mod.xbmcaddon, 'Addon', _TrackedAddon), \
+             patch('otaku_service.migration.xbmcaddon.Addon', _TrackedAddon), \
+             patch('otaku_service.settings_proxy.xbmcaddon.Addon', _TrackedAddon), \
+             patch('otaku_service.settings_proxy.xbmcgui.Window', _TrackedWindow), \
+             patch.object(svc_daemon, 'Monitor', _OneTickMonitor), \
+             patch.object(svc_daemon, 'prefetch_watchlist'), \
+             patch.object(svc_daemon, 'prefetch_calendar'), \
+             patch.object(svc_daemon, 'refresh_apis'), \
+             patch.object(svc_daemon, 'sync_watchlist'), \
+             patch.object(_sync, '_maybe_sync_daily_mappings'), \
+             patch.object(_sync, 'update_dub_json'), \
+             patch('resources.lib.ui.domains.refresh_domains'):
+            # Simulate mixed-version boot touching standalone SettingsRouter before teardown
+            _sync._default_settings().getBool('general.standby_throttling', True)
+            _sync._default_settings().homeWindow.setProperty('otaku.test_prop', '1')
+            res_ok = svc_mod.run_service_loop(monitor=None, max_wait_s=5.0)
+        self.assertTrue(res_ok)
+        surviving = [o for o in gc.get_objects() if isinstance(o, (_TrackedAddon, _TrackedSettings, _TrackedWindow))]
+        self.assertEqual(surviving, [], f"Leaked SWIG handles on service shutdown: {surviving}")
+
+    def test_audit_onn_logs_timestamp_cursor_survives_log_rotation(self):
+        import tempfile
+        from scripts import audit_onn_logs
+
+        with tempfile.NamedTemporaryFile('w', suffix='.md', delete=False, encoding='utf-8') as tf:
+            tf.write(
+                '| Field | Value |\n|---|---|\n'
+                '| Log session started | 2026-12-01 11:15:03 |\n'
+                '| **Last line reviewed** | **2026-12-01 14:00:00.500** |\n'
+                '| **Next review offset** | **50000** |\n'
+            )
+            concerns_path = tf.name
+        try:
+            self.assertEqual(audit_onn_logs.read_concerns_last_reviewed(concerns_path), '2026-12-01 14:00:00.500')
+            log_text = (
+                '2026-12-01 13:59:59.000 T:1 error <general>: OTAKU RPDEV (1): old error before cursor\n'
+                '2026-12-01 14:00:00.500 T:1 error <general>: OTAKU RPDEV (1): exact boundary line\n'
+                '2026-12-01 14:00:00.501 T:2 info <general>: OTAKU RPDEV (2): new line after cursor\n'
+                '    continuation line for new entry\n'
+            )
+            rep = audit_onn_logs.analyze_log_text(log_text, requested_offset=0, since_timestamp='2026-12-01 14:00:00.500')
+            self.assertEqual(rep['counts']['otaku_errors'], 0)
+            self.assertEqual(rep['total_lines'], 2)
+            self.assertEqual(rep['last_timestamp'], '2026-12-01 14:00:00.501')
+        finally:
+            if os.path.exists(concerns_path):
+                os.remove(concerns_path)
 
 
 class TestAnimePaheMirrorFallbackAndFlareSolverr(unittest.TestCase):

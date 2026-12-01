@@ -127,11 +127,12 @@ class MyAnimeListWLF(WatchlistFlavorBase):
             if not r or not r.ok:
                 return
             res = r.json(default={})
-            if not res or 'access_token' not in res:
+            access_token = res.get('access_token') if isinstance(res, dict) else None
+            if not access_token:
                 return
-            control.setSetting('mal.token', res.get('access_token'))
-            control.setSetting('mal.refresh', res.get('refresh_token', refresh))
-            control.setInt('mal.expiry', int(time.time()) + int(res.get('expires_in', 2678400)))
+            control.setSetting('mal.token', str(access_token))
+            control.setSetting('mal.refresh', str(res.get('refresh_token') or refresh))
+            control.setInt('mal.expiry', int(time.time()) + int(res.get('expires_in') or 2678400))
         except Exception as e:
             control.log(f"MAL refresh_token exception: {e}", level='warning')
 

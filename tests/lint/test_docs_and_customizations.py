@@ -145,6 +145,11 @@ class TestDocsAndCustomizations(unittest.TestCase):
         self.assertTrue(os.path.isfile(concerns_path))
         with open(concerns_path, 'r', encoding='utf-8') as f:
             text = f.read()
+        ts_match = re.search(
+            r'\|\s*\*{0,2}Last line reviewed\*{0,2}\s*\|\s*\*{0,2}(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}(?:\.\d+)?)\*{0,2}',
+            text,
+        )
+        self.assertIsNotNone(ts_match, "docs/CONCERNS.md missing valid Last line reviewed timestamp cursor (YYYY-MM-DD HH:MM:SS)")
         m = re.search(r'\*\*Next review offset\*\*\s*\|\s*\*\*(\d+)\*\*', text)
         self.assertIsNotNone(m, "docs/CONCERNS.md missing valid **Next review offset** integer cursor")
         self.assertGreaterEqual(int(m.group(1)), 0)

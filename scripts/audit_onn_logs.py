@@ -27,7 +27,9 @@ DEFAULT_CONCERNS = 'docs/CONCERNS.md'
 CURSOR_RE = re.compile(r'\*\*Next review offset\*\*\s*\|\s*\*\*(\d+)\*\*')
 CURSOR_FALLBACK_RE = re.compile(r'Next review offset\*{0,2}\s*[:|]\s*\*{0,2}(\d+)')
 SESSION_START_RE = re.compile(r'\|\s*Log session started\s*\|\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})')
-FIRST_TIMESTAMP_RE = re.compile(r'(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})')
+LAST_REVIEWED_RE = re.compile(r'\|\s*\*{0,2}Last line reviewed\*{0,2}\s*\|\s*\*{0,2}(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}(?:\.\d+)?)\*{0,2}')
+FIRST_TIMESTAMP_RE = re.compile(r'(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}(?:\.\d+)?)')
+LINE_TIMESTAMP_RE = re.compile(r'^\ufeff?(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}(?:\.\d+)?)')
 
 NOISE_RE = re.compile(
     r'plugin\.video\.umbrella|service\.upnext|/fake/|Control [0-9]+ in window 10025'
@@ -103,12 +105,61 @@ def read_concerns_session_start(concerns_path):
         return None
 
 
+def read_concerns_last_reviewed(concerns_path):
+    """Extract the primary 'Last line reviewed' timestamp cursor (YYYY-MM-DD HH:MM:SS[.mmm]) from docs/CONCERNS.md."""
+    try:
+        with open(concerns_path, 'r', encoding='utf-8') as f:
+            text = f.read()
+        m = LAST_REVIEWED_RE.search(text)
+        return m.group(1) if m else None
+    except OSError:
+        return None
+
+
+def _normalize_ts(ts_str):
+    """Normalize YYYY-MM-DD HH:MM:SS[.mmm] into fixed-width comparable form YYYY-MM-DD HH:MM:SS.mmm."""
+    s = str(ts_str or '').strip()
+    if not s:
+        return ''
+    if '.' not in s:
+        return f'{s}.000'
+    head, frac = s.split('.', 1)
+    return f'{head}.{frac[:3].ljust(3, "0")}'
+
+
+def filter_text_since(text, since_ts):
+    """Keep only log lines strictly newer than *since_ts* (preserving continuation lines for kept entries)."""
+    cutoff = _normalize_ts(since_ts)
+    if not cutoff or not text:
+        return text
+    kept = []
+    keep_current = True
+    for line in text.splitlines():
+        m = LINE_TIMESTAMP_RE.match(line)
+        if m:
+            keep_current = _normalize_ts(m.group(1)) > cutoff
+        if keep_current:
+            kept.append(line)
+    return '\n'.join(kept)
+
+
 def extract_first_log_timestamp(text):
     """Extract the first YYYY-MM-DD HH:MM:SS timestamp from the head of a log string."""
     if not text:
         return None
     m = FIRST_TIMESTAMP_RE.search(text[:2048])
-    return m.group(1) if m else None
+    return m.group(1)[:19] if m else None
+
+
+def extract_last_log_timestamp(text):
+    """Extract the last YYYY-MM-DD HH:MM:SS[.mmm] timestamp from a log string."""
+    if not text:
+        return None
+    for line in reversed(text.splitlines()):
+        m = LINE_TIMESTAMP_RE.match(line)
+        if m:
+            return m.group(1)
+    return None
 
 
 def fetch_log_from_url(url, offset, timeout=10.0, max_bytes=None):
@@ -316,7 +367,7 @@ def compute_metrics_rollup(metric_events):
     }
 
 
-def analyze_log_text(text, requested_offset=0, x_seek_offset=None, raw_bytes_len=None, force_rotated=False):
+def analyze_log_text(text, requested_offset=0, x_seek_offset=None, raw_bytes_len=None, force_rotated=False, since_timestamp=None):
     """Classify Otaku-RPDev log signals, non-Otaku noise, rotations, and open concerns."""
     requested_offset = int(requested_offset)
     if requested_offset < 0:
@@ -327,6 +378,10 @@ def analyze_log_text(text, requested_offset=0, x_seek_offset=None, raw_bytes_len
     rotated, next_offset = _compute_rotation_and_next_offset(
         text, requested_offset, raw_bytes_len, x_seek_offset=x_seek_offset, force_rotated=force_rotated
     )
+    if since_timestamp:
+        text = filter_text_since(text, since_timestamp)
+    first_ts = extract_first_log_timestamp(text)
+    last_ts = extract_last_log_timestamp(text)
 
     otaku_errors = []
     otaku_warnings = []
@@ -381,6 +436,9 @@ def analyze_log_text(text, requested_offset=0, x_seek_offset=None, raw_bytes_len
         'bytes_read': raw_bytes_len,
         'next_offset': next_offset,
         'rotated': rotated,
+        'since_timestamp': since_timestamp,
+        'first_timestamp': first_ts,
+        'last_timestamp': last_ts,
         'total_lines': len(lines),
         'addon_versions': addon_versions,
         'counts': {
@@ -409,6 +467,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description='Strictly read-only ONN 4K Pro Kodi log auditor')
     parser.add_argument('--concerns', default=DEFAULT_CONCERNS, help='Path to docs/CONCERNS.md cursor file')
     parser.add_argument('--offset', type=int, default=None, help='Override starting byte offset')
+    parser.add_argument('--since', default=None, help='Filter log lines strictly after timestamp (YYYY-MM-DD HH:MM:SS[.mmm])')
     parser.add_argument('--url', default=DEFAULT_URL, help='Read-only HTTP tail URL')
     parser.add_argument('--input', dest='input_path', default=None, help='Local log file for offline auditing')
     parser.add_argument('--timeout', type=float, default=10.0, help='HTTP GET timeout in seconds')
@@ -433,6 +492,7 @@ def main(argv=None):
 
     try:
         expected_session_start = None
+        since_timestamp = args.since
         if args.offset is not None:
             offset = int(args.offset)
         elif args.input_path and args.concerns == DEFAULT_CONCERNS and not os.path.exists(args.concerns):
@@ -440,6 +500,8 @@ def main(argv=None):
         else:
             offset = read_concerns_offset(args.concerns)
             expected_session_start = read_concerns_session_start(args.concerns)
+            if since_timestamp is None and not args.input_path:
+                since_timestamp = read_concerns_last_reviewed(args.concerns)
 
         if offset < 0:
             raise ValueError(f"Offset must be >= 0, got {offset}")
@@ -494,6 +556,7 @@ def main(argv=None):
         x_seek_offset=x_seek,
         raw_bytes_len=len(raw_bytes),
         force_rotated=force_rotated,
+        since_timestamp=since_timestamp,
     )
 
     if args.metrics_out:

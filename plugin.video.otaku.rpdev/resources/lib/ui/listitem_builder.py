@@ -150,7 +150,14 @@ def set_videotags(li, info):
     if status := info.get('status'):
         vinfo.setTvShowStatus(str(status))
     if genre := info.get('genre'):
-        vinfo.setGenres([str(g) for g in genre] if isinstance(genre, list) else [str(genre)])
+        raw_genres = genre if isinstance(genre, list) else [genre]
+        clean_genres = [
+            str(g).strip()
+            for g in raw_genres
+            if g is not None and str(g).strip() and str(g).strip().lower() != 'none'
+        ]
+        if clean_genres:
+            vinfo.setGenres(clean_genres)
     if mpaa := info.get('mpaa'):
         vinfo.setMpaa(str(mpaa))
     if rating := info.get('rating') or info.get('score'):
@@ -212,7 +219,14 @@ def set_videotags(li, info):
             for c in cast if isinstance(c, dict)
         ])
     if country := info.get('country'):
-        vinfo.setCountries([str(c) for c in country] if isinstance(country, list) else [str(country)])
+        raw_countries = country if isinstance(country, list) else [country]
+        clean_countries = [
+            str(c).strip()
+            for c in raw_countries
+            if c is not None and str(c).strip() and str(c).strip().lower() != 'none'
+        ]
+        if clean_countries:
+            vinfo.setCountries(clean_countries)
     if originaltitle := info.get('OriginalTitle') or info.get('originaltitle') or info.get('original_title'):
         vinfo.setOriginalTitle(str(originaltitle))
         li.setProperty('originaltitle', str(originaltitle))
@@ -377,8 +391,11 @@ def xbmc_add_dir(name, url, art, info, draw_cm, bulk_add, isfolder, isplayable, 
         art['fanart'] = control.OTAKU_FANART
     else:
         if isinstance(art['fanart'], list):
-            if fanart_select_enabled:
-                if info.get('UniqueIDs', {}).get('mal_id'):
+            valid_fanarts = [f.strip() for f in art['fanart'] if isinstance(f, str) and f.strip()]
+            if not valid_fanarts:
+                art['fanart'] = control.OTAKU_FANART
+            elif fanart_select_enabled:
+                if (info or {}).get('UniqueIDs', {}).get('mal_id'):
                     mal_id = str(info["UniqueIDs"]["mal_id"])
 
                     # Check cache first
@@ -399,7 +416,7 @@ def xbmc_add_dir(name, url, art, info, draw_cm, bulk_add, isfolder, isplayable, 
                             f_map = dict(zip(mal_ids, fanart_selections_list))
                             fanart_select = f_map.get(mal_id, '')
 
-                        selected = fanart_select if fanart_select else random.choice(art['fanart'])
+                        selected = fanart_select if fanart_select else random.choice(valid_fanarts)
                         control._artwork_cache[cache_key] = selected
                         art['fanart'] = selected
                 else:
@@ -410,7 +427,7 @@ def xbmc_add_dir(name, url, art, info, draw_cm, bulk_add, isfolder, isplayable, 
                 if cache_key in control._artwork_cache:
                     art['fanart'] = control._artwork_cache[cache_key]
                 else:
-                    selected = random.choice(art['fanart'])
+                    selected = random.choice(valid_fanarts)
                     control._artwork_cache[cache_key] = selected
                     art['fanart'] = selected
         # If fanart is already a string (pre-selected), use it directly

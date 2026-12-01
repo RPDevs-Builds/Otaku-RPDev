@@ -527,7 +527,12 @@ def release_kodi_proxies():
         progressDialog, homeWindow, playerWindow, playList,
         ADDON, CONTEXT_ADDON, SERVICE_ADDON, SUBTITLE_ADDON,
         settings, service_settings, subtitle_settings, monitor,
+        _settings_router,
     ))
+    try:
+        _otaku_sync.cleanup_proxies()
+    except Exception:
+        pass
 
 
 def cleanup():

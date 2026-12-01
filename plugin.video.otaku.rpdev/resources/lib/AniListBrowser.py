@@ -1427,7 +1427,8 @@ class AniListBrowser(BrowserBase):
         show_meta = database.get_show_meta(mal_id)
         kodi_meta = database.loads(show_meta.get('art')) if show_meta else {}
 
-        title = res['title'][self.title_lang] or res['title']['romaji']
+        title_dict = res.get('title') or {}
+        title = title_dict.get(self.title_lang) or title_dict.get('romaji') or title_dict.get('english') or ''
 
         if res.get('relationType'):
             title += ' [I]%s[/I]' % control.colorstr(res['relationType'], 'limegreen')
@@ -1438,6 +1439,7 @@ class AniListBrowser(BrowserBase):
             desc = desc.replace('<br>', '[CR]')
             desc = desc.replace('\n', '')
 
+        country_code = res.get('countryOfOrigin')
         info = {
             'UniqueIDs': {
                 'anilist_id': str(anilist_id),
@@ -1445,12 +1447,12 @@ class AniListBrowser(BrowserBase):
                 **(database.get_unique_ids(anilist_id, 'anilist_id') or {}),
                 **(database.get_unique_ids(mal_id, 'mal_id') or {})
             },
-            'genre': res.get('genres'),
+            'genre': [g for g in (res.get('genres') or []) if g],
             'title': title,
             'plot': desc,
             'status': res.get('status'),
             'mediatype': 'tvshow',
-            'country': [res.get('countryOfOrigin', '')]
+            'country': [country_code] if country_code else []
         }
 
         if completed.get(str(mal_id)):
@@ -1466,18 +1468,24 @@ class AniListBrowser(BrowserBase):
 
         try:
             cast = []
-            for i, x in enumerate(res['characters']['edges']):
+            for i, x in enumerate((res.get('characters') or {}).get('edges') or []):
                 role = x['node']['name']['userPreferred']
                 actor = x['voiceActors'][0]['name']['userPreferred']
                 actor_hs = x['voiceActors'][0]['image']['large']
                 cast.append({'name': actor, 'role': role, 'thumbnail': actor_hs, 'index': i})
             info['cast'] = cast
-        except IndexError:
+        except (IndexError, KeyError, TypeError):
             pass
 
         edges = (res.get('studios') or {}).get('edges') or []
-        main_studios = [x['node'].get('name') for x in edges if x and x.get('isMain') and x.get('node')]
-        info['studio'] = main_studios if main_studios else [x['node'].get('name') for x in edges if x and x.get('node')]
+        main_studios = [
+            x['node']['name'] for x in edges
+            if x and x.get('isMain') and x.get('node') and x['node'].get('name')
+        ]
+        info['studio'] = main_studios if main_studios else [
+            x['node']['name'] for x in edges
+            if x and x.get('node') and x['node'].get('name')
+        ]
 
         try:
             info['rating'] = {'score': res.get('averageScore') / 10.0}
@@ -1493,16 +1501,20 @@ class AniListBrowser(BrowserBase):
         info['duration'] = control.safe_call(lambda: res['duration'] * 60)
 
         try:
-            if res['trailer']['site'] == 'youtube':
-                info['trailer'] = f"plugin://plugin.video.youtube/play/?video_id={res['trailer']['id']}"
-            else:
-                info['trailer'] = f"plugin://plugin.video.dailymotion_com/?url={res['trailer']['id']}&mode=playVideo"
-        except (KeyError, TypeError):
+            trailer = res.get('trailer') or {}
+            trailer_id = trailer.get('id')
+            if trailer_id:
+                if trailer.get('site') == 'youtube':
+                    info['trailer'] = f"plugin://plugin.video.youtube/play/?video_id={trailer_id}"
+                else:
+                    info['trailer'] = f"plugin://plugin.video.dailymotion_com/?url={trailer_id}&mode=playVideo"
+        except (KeyError, TypeError, AttributeError):
             pass
 
         dub = True if mal_dub and mal_dub.get(str(mal_id)) else False
 
-        image = res['coverImage']['extraLarge']
+        cover_img = res.get('coverImage') or {}
+        image = cover_img.get('extraLarge') or cover_img.get('large') or ''
         base = {
             "name": title,
             "url": f'animes/{mal_id}/',
@@ -1540,10 +1552,11 @@ class AniListBrowser(BrowserBase):
 
         duration = control.safe_call(lambda: res['duration'] * 60, default=0)
 
-        title_userPreferred = res['title'][self.title_lang] or res['title']['romaji']
+        title_dict = res.get('title') or {}
+        title_userPreferred = title_dict.get(self.title_lang) or title_dict.get('romaji') or title_dict.get('english') or ''
 
-        name = res['title']['romaji']
-        ename = res['title']['english']
+        name = title_dict.get('romaji')
+        ename = title_dict.get('english')
         if name and ename:
             titles = f"({name})|({ename})"
         elif name:
@@ -1559,20 +1572,22 @@ class AniListBrowser(BrowserBase):
             desc = desc.replace('<br>', '[CR]')
             desc = desc.replace('\n', '')
 
+        cover_img = res.get('coverImage') or {}
+        country_code = res.get('countryOfOrigin')
         kodi_meta = {
             'name': name,
             'ename': ename,
             'title_userPreferred': title_userPreferred,
             'start_date': start_date,
             'query': titles,
-            'episodes': res['episodes'],
-            'poster': res['coverImage']['extraLarge'],
+            'episodes': res.get('episodes'),
+            'poster': cover_img.get('extraLarge') or cover_img.get('large') or '',
             'status': res.get('status'),
             'format': res.get('format', ''),
             'plot': desc,
             'duration': duration,
-            'genre': res.get('genres'),
-            'country': [res.get('countryOfOrigin', '')],
+            'genre': [g for g in (res.get('genres') or []) if g],
+            'country': [country_code] if country_code else [],
         }
 
         try:
@@ -1585,18 +1600,24 @@ class AniListBrowser(BrowserBase):
 
         try:
             cast = []
-            for i, x in enumerate(res['characters']['edges']):
+            for i, x in enumerate((res.get('characters') or {}).get('edges') or []):
                 role = x['node']['name']['userPreferred']
                 actor = x['voiceActors'][0]['name']['userPreferred']
                 actor_hs = x['voiceActors'][0]['image']['large']
                 cast.append({'name': actor, 'role': role, 'thumbnail': actor_hs, 'index': i})
             kodi_meta['cast'] = cast
-        except IndexError:
+        except (IndexError, KeyError, TypeError):
             pass
 
         edges = (res.get('studios') or {}).get('edges') or []
-        main_studios = [x['node'].get('name') for x in edges if x and x.get('isMain') and x.get('node')]
-        kodi_meta['studio'] = main_studios if main_studios else [x['node'].get('name') for x in edges if x and x.get('node')]
+        main_studios = [
+            x['node']['name'] for x in edges
+            if x and x.get('isMain') and x.get('node') and x['node'].get('name')
+        ]
+        kodi_meta['studio'] = main_studios if main_studios else [
+            x['node']['name'] for x in edges
+            if x and x.get('node') and x['node'].get('name')
+        ]
 
         try:
             kodi_meta['rating'] = {'score': res.get('averageScore') / 10.0}
@@ -1607,11 +1628,14 @@ class AniListBrowser(BrowserBase):
             pass
 
         try:
-            if res['trailer']['site'] == 'youtube':
-                kodi_meta['trailer'] = f"plugin://plugin.video.youtube/play/?video_id={res['trailer']['id']}"
-            else:
-                kodi_meta['trailer'] = f"plugin://plugin.video.dailymotion_com/?url={res['trailer']['id']}&mode=playVideo"
-        except (KeyError, TypeError):
+            trailer = res.get('trailer') or {}
+            trailer_id = trailer.get('id')
+            if trailer_id:
+                if trailer.get('site') == 'youtube':
+                    kodi_meta['trailer'] = f"plugin://plugin.video.youtube/play/?video_id={trailer_id}"
+                else:
+                    kodi_meta['trailer'] = f"plugin://plugin.video.dailymotion_com/?url={trailer_id}&mode=playVideo"
+        except (KeyError, TypeError, AttributeError):
             pass
 
         kodi_meta = self._merge_offline_metadata_into_kodi_meta(mal_id, kodi_meta)

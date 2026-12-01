@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """otaku_service.daemon - Background Maintenance Loop, Monitor & MultipageWorker."""
 
+import gc
 import json
 import os
 import threading
@@ -702,13 +703,18 @@ class MultipageWorker(threading.Thread):
 
 
 def _shutdown_cleanup(multipage_worker=None):
-    """Enforce deterministic <2s shutdown: abort/stop -> 1s worker join -> passive WAL checkpoint -> close pools -> release SWIG proxies."""
+    """Enforce deterministic <2s shutdown: abort/stop -> 1s worker join -> passive WAL checkpoint -> close pools -> release SWIG proxies + gc."""
     if multipage_worker is not None:
         try:
             multipage_worker.stop()
             multipage_worker.join(timeout=1.0)
         except Exception:
             pass
+        if hasattr(multipage_worker, 'monitor'):
+            try:
+                multipage_worker.monitor = None
+            except Exception:
+                pass
     try:
         from resources.lib.ui import database
         database.checkpoint_databases(truncate=False)
@@ -718,6 +724,17 @@ def _shutdown_cleanup(multipage_worker=None):
     try:
         from resources.lib.ui import control
         control.release_kodi_proxies()
+        router = getattr(control, '_settings_router', None)
+        if router is not None and callable(getattr(router, 'cleanup', None)):
+            router.cleanup()
+    except Exception:
+        pass
+    try:
+        _sync.cleanup_proxies()
+    except Exception:
+        pass
+    try:
+        gc.collect()
     except Exception:
         pass
 

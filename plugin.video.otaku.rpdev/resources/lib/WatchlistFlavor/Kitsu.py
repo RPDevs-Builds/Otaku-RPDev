@@ -102,11 +102,12 @@ class KitsuWLF(WatchlistFlavorBase):
             if not resp or not resp.ok:
                 return
             data = resp.json(default={})
-            if not data or 'access_token' not in data:
+            access_token = data.get('access_token') if isinstance(data, dict) else None
+            if not access_token:
                 return
-            control.setSetting('kitsu.token', data.get('access_token'))
-            control.setSetting('kitsu.refresh', data.get('refresh_token', refresh))
-            control.setInt('kitsu.expiry', int(time.time() + int(data.get('expires_in', 2592000))))
+            control.setSetting('kitsu.token', str(access_token))
+            control.setSetting('kitsu.refresh', str(data.get('refresh_token') or refresh))
+            control.setInt('kitsu.expiry', int(time.time() + int(data.get('expires_in') or 2592000)))
         except Exception as e:
             control.log(f"Kitsu refresh_token exception: {e}", level='warning')
 

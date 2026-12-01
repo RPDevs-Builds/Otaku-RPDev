@@ -11,6 +11,7 @@ Startup order:
   4. Enforce <2s deterministic shutdown teardown (1s worker join + PASSIVE WAL checkpoint + pool close).
 """
 
+import gc
 import os
 import sys
 import threading
@@ -129,6 +130,12 @@ def run_service_loop(monitor=None, max_wait_s=30.0):
             )
         except Exception:
             pass
+        if monitor is None:
+            try:
+                del mon
+            except Exception:
+                pass
+        gc.collect()
         return False
 
     # Re-run idempotent subtitle migration once companion add-ons are registered after upgrade
@@ -227,6 +234,10 @@ def run_service_loop(monitor=None, max_wait_s=30.0):
     finally:
         daemon._shutdown_cleanup(multipage_worker)
         try:
+            del multipage_worker
+        except Exception:
+            pass
+        try:
             del svc_monitor
         except Exception:
             pass
@@ -235,6 +246,15 @@ def run_service_loop(monitor=None, max_wait_s=30.0):
                 del mon
             except Exception:
                 pass
+        try:
+            control.release_kodi_proxies()
+        except Exception:
+            pass
+        try:
+            sync.cleanup_proxies()
+        except Exception:
+            pass
+        gc.collect()
 
     return True
 

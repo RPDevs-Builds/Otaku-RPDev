@@ -899,5 +899,16 @@ class SettingsRouter:
         self._host_get('service_settings').cleanup()
         self._host_get('subtitle_settings').cleanup()
 
+    def cleanup(self):
+        """Release all SWIG proxies owned directly by this router and clear its local caches."""
+        self._settings_cache.clear()
+        self._artwork_cache.clear()
+        release_proxies((
+            self.homeWindow,
+            self.settings,
+            self.service_settings,
+            self.subtitle_settings,
+        ))
+
     getString = getSetting
     setString = setSetting

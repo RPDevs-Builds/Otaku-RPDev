@@ -140,70 +140,77 @@ def migrate_service_settings(plugin_settings_xml=None, service_addon=None):
 
     Returns the number of migrated settings (0 if already migrated, fresh install, or on error).
     """
+    addon = None
+    svc_settings = None
     try:
-        addon = service_addon if service_addon is not None else xbmcaddon.Addon(SERVICE_ADDON_ID)
-        svc_settings = addon.getSettings()
-    except Exception as e:
-        _log(f'migration: Unable to open {SERVICE_ADDON_ID} settings: {e}', xbmc.LOGWARNING)
-        return 0
-
-    try:
-        if svc_settings.getBool(MIGRATION_MARKER_ID):
-            return 0
-    except Exception:
-        pass
-
-    if not plugin_settings_xml:
         try:
-            profile_dir = xbmcvfs.translatePath(f'special://profile/addon_data/{PLUGIN_ADDON_ID}/')
-            plugin_settings_xml = os.path.join(profile_dir, 'settings.xml')
+            addon = service_addon if service_addon is not None else xbmcaddon.Addon(SERVICE_ADDON_ID)
+            svc_settings = addon.getSettings()
         except Exception as e:
-            _log(f'migration: Failed to resolve plugin profile path: {e}', xbmc.LOGWARNING)
+            _log(f'migration: Unable to open {SERVICE_ADDON_ID} settings: {e}', xbmc.LOGWARNING)
             return 0
 
-    if not plugin_settings_xml or not os.path.exists(plugin_settings_xml):
         try:
-            svc_settings.setBool(MIGRATION_MARKER_ID, True)
+            if svc_settings.getBool(MIGRATION_MARKER_ID):
+                return 0
         except Exception:
             pass
-        _log('migration: Fresh install (no plugin settings.xml); marked migrated')
-        return 0
 
-    try:
-        tree = ET.parse(plugin_settings_xml)
-        root = tree.getroot()
-    except Exception as e:
-        _log(f'migration: Failed to parse {plugin_settings_xml}: {e}', xbmc.LOGWARNING)
-        return 0
+        if not plugin_settings_xml:
+            try:
+                profile_dir = xbmcvfs.translatePath(f'special://profile/addon_data/{PLUGIN_ADDON_ID}/')
+                plugin_settings_xml = os.path.join(profile_dir, 'settings.xml')
+            except Exception as e:
+                _log(f'migration: Failed to resolve plugin profile path: {e}', xbmc.LOGWARNING)
+                return 0
 
-    migrated = 0
-    for elem in root.iter('setting'):
-        sid = (elem.get('id') or '').strip()
-        if not sid or sid == MIGRATION_MARKER_ID or sid not in SERVICE_SETTING_SPECS:
-            continue
-        if str(elem.get('default') or '').strip().lower() == 'true':
-            continue
-        raw_val = _extract_raw_value(elem)
-        stype, default_val = SERVICE_SETTING_SPECS[sid]
-        if raw_val == '' and default_val == '':
-            continue
-        if stype == 'boolean' and raw_val.strip() == '':
-            continue
-        if stype in ('integer', 'number') and raw_val.strip() == '':
-            continue
+        if not plugin_settings_xml or not os.path.exists(plugin_settings_xml):
+            try:
+                svc_settings.setBool(MIGRATION_MARKER_ID, True)
+            except Exception:
+                pass
+            _log('migration: Fresh install (no plugin settings.xml); marked migrated')
+            return 0
+
         try:
-            if _write_typed(svc_settings, sid, stype, raw_val):
-                migrated += 1
+            tree = ET.parse(plugin_settings_xml)
+            root = tree.getroot()
         except Exception as e:
-            _log(f'migration: Failed migrating {sid}: {e}', xbmc.LOGWARNING)
+            _log(f'migration: Failed to parse {plugin_settings_xml}: {e}', xbmc.LOGWARNING)
+            return 0
 
-    try:
-        svc_settings.setBool(MIGRATION_MARKER_ID, True)
-    except Exception as e:
-        _log(f'migration: Failed setting {MIGRATION_MARKER_ID}: {e}', xbmc.LOGWARNING)
+        migrated = 0
+        for elem in root.iter('setting'):
+            sid = (elem.get('id') or '').strip()
+            if not sid or sid == MIGRATION_MARKER_ID or sid not in SERVICE_SETTING_SPECS:
+                continue
+            if str(elem.get('default') or '').strip().lower() == 'true':
+                continue
+            raw_val = _extract_raw_value(elem)
+            stype, default_val = SERVICE_SETTING_SPECS[sid]
+            if raw_val == '' and default_val == '':
+                continue
+            if stype == 'boolean' and raw_val.strip() == '':
+                continue
+            if stype in ('integer', 'number') and raw_val.strip() == '':
+                continue
+            try:
+                if _write_typed(svc_settings, sid, stype, raw_val):
+                    migrated += 1
+            except Exception as e:
+                _log(f'migration: Failed migrating {sid}: {e}', xbmc.LOGWARNING)
 
-    _log(metrics.format_metric_line('service_settings_migrated', count=migrated))
-    return migrated
+        try:
+            svc_settings.setBool(MIGRATION_MARKER_ID, True)
+        except Exception as e:
+            _log(f'migration: Failed setting {MIGRATION_MARKER_ID}: {e}', xbmc.LOGWARNING)
+
+        _log(metrics.format_metric_line('service_settings_migrated', count=migrated))
+        return migrated
+    finally:
+        svc_settings = None
+        if service_addon is None:
+            addon = None
 
 
 def is_addon_registered(addon_id):
@@ -241,12 +248,16 @@ def _subtitle_addon_supports_settings_split(subtitle_addon_path=None, subtitle_a
         except Exception:
             sub_path = None
     if not sub_path and is_addon_registered(SUBTITLE_ADDON_ID):
+        tmp_addon = None
         try:
-            raw_path = xbmcaddon.Addon(SUBTITLE_ADDON_ID).getAddonInfo('path')
+            tmp_addon = xbmcaddon.Addon(SUBTITLE_ADDON_ID)
+            raw_path = tmp_addon.getAddonInfo('path')
             if raw_path:
                 sub_path = xbmcvfs.translatePath(raw_path)
         except Exception:
             sub_path = None
+        finally:
+            tmp_addon = None
     if not sub_path:
         try:
             sub_path = xbmcvfs.translatePath(f'special://home/addons/{SUBTITLE_ADDON_ID}/')
@@ -276,79 +287,86 @@ def migrate_subtitle_settings(plugin_settings_xml=None, subtitle_addon=None, sub
     if subtitle_addon is None and not is_addon_registered(SUBTITLE_ADDON_ID):
         _log(f'migration: {SUBTITLE_ADDON_ID} not yet registered in AddonManager; deferring migration', xbmc.LOGINFO)
         return 0
+    addon = None
+    sub_settings = None
     try:
-        addon = subtitle_addon if subtitle_addon is not None else xbmcaddon.Addon(SUBTITLE_ADDON_ID)
-    except Exception as e:
-        _log(f'migration: Unable to open {SUBTITLE_ADDON_ID}: {e}', xbmc.LOGWARNING)
-        return 0
-
-    if not _subtitle_addon_supports_settings_split(subtitle_addon_path=subtitle_addon_path, subtitle_addon=addon):
-        _log(
-            f'migration: {SUBTITLE_ADDON_ID} v1.1.0+ schema not ready on disk; deferring subtitle settings migration',
-            xbmc.LOGWARNING,
-        )
-        return 0
-
-    try:
-        sub_settings = addon.getSettings()
-    except Exception as e:
-        _log(f'migration: Unable to open {SUBTITLE_ADDON_ID} settings: {e}', xbmc.LOGWARNING)
-        return 0
-
-    try:
-        if sub_settings.getBool(SUBTITLE_MIGRATION_MARKER_ID):
-            return 0
-    except Exception:
-        pass
-
-    if not plugin_settings_xml:
         try:
-            profile_dir = xbmcvfs.translatePath(f'special://profile/addon_data/{PLUGIN_ADDON_ID}/')
-            plugin_settings_xml = os.path.join(profile_dir, 'settings.xml')
+            addon = subtitle_addon if subtitle_addon is not None else xbmcaddon.Addon(SUBTITLE_ADDON_ID)
         except Exception as e:
-            _log(f'migration: Failed to resolve plugin profile path for subtitle migration: {e}', xbmc.LOGWARNING)
+            _log(f'migration: Unable to open {SUBTITLE_ADDON_ID}: {e}', xbmc.LOGWARNING)
             return 0
 
-    if not plugin_settings_xml or not os.path.exists(plugin_settings_xml):
+        if not _subtitle_addon_supports_settings_split(subtitle_addon_path=subtitle_addon_path, subtitle_addon=addon):
+            _log(
+                f'migration: {SUBTITLE_ADDON_ID} v1.1.0+ schema not ready on disk; deferring subtitle settings migration',
+                xbmc.LOGWARNING,
+            )
+            return 0
+
         try:
-            sub_settings.setBool(SUBTITLE_MIGRATION_MARKER_ID, True)
+            sub_settings = addon.getSettings()
+        except Exception as e:
+            _log(f'migration: Unable to open {SUBTITLE_ADDON_ID} settings: {e}', xbmc.LOGWARNING)
+            return 0
+
+        try:
+            if sub_settings.getBool(SUBTITLE_MIGRATION_MARKER_ID):
+                return 0
         except Exception:
             pass
-        _log('migration: Fresh install (no plugin settings.xml); marked subtitle settings migrated')
-        return 0
 
-    try:
-        tree = ET.parse(plugin_settings_xml)
-        root = tree.getroot()
-    except Exception as e:
-        _log(f'migration: Failed to parse {plugin_settings_xml} for subtitle migration: {e}', xbmc.LOGWARNING)
-        return 0
+        if not plugin_settings_xml:
+            try:
+                profile_dir = xbmcvfs.translatePath(f'special://profile/addon_data/{PLUGIN_ADDON_ID}/')
+                plugin_settings_xml = os.path.join(profile_dir, 'settings.xml')
+            except Exception as e:
+                _log(f'migration: Failed to resolve plugin profile path for subtitle migration: {e}', xbmc.LOGWARNING)
+                return 0
 
-    migrated = 0
-    for elem in root.iter('setting'):
-        sid = (elem.get('id') or '').strip()
-        if not sid or sid == SUBTITLE_MIGRATION_MARKER_ID or sid not in SUBTITLE_SETTING_SPECS:
-            continue
-        if str(elem.get('default') or '').strip().lower() == 'true':
-            continue
-        raw_val = _extract_raw_value(elem)
-        stype, default_val = SUBTITLE_SETTING_SPECS[sid]
-        if raw_val == '' and default_val == '':
-            continue
-        if stype == 'boolean' and raw_val.strip() == '':
-            continue
-        if stype in ('integer', 'number') and raw_val.strip() == '':
-            continue
+        if not plugin_settings_xml or not os.path.exists(plugin_settings_xml):
+            try:
+                sub_settings.setBool(SUBTITLE_MIGRATION_MARKER_ID, True)
+            except Exception:
+                pass
+            _log('migration: Fresh install (no plugin settings.xml); marked subtitle settings migrated')
+            return 0
+
         try:
-            if _write_typed(sub_settings, sid, stype, raw_val):
-                migrated += 1
+            tree = ET.parse(plugin_settings_xml)
+            root = tree.getroot()
         except Exception as e:
-            _log(f'migration: Failed migrating subtitle setting {sid}: {e}', xbmc.LOGWARNING)
+            _log(f'migration: Failed to parse {plugin_settings_xml} for subtitle migration: {e}', xbmc.LOGWARNING)
+            return 0
 
-    try:
-        sub_settings.setBool(SUBTITLE_MIGRATION_MARKER_ID, True)
-    except Exception as e:
-        _log(f'migration: Failed setting {SUBTITLE_MIGRATION_MARKER_ID}: {e}', xbmc.LOGWARNING)
+        migrated = 0
+        for elem in root.iter('setting'):
+            sid = (elem.get('id') or '').strip()
+            if not sid or sid == SUBTITLE_MIGRATION_MARKER_ID or sid not in SUBTITLE_SETTING_SPECS:
+                continue
+            if str(elem.get('default') or '').strip().lower() == 'true':
+                continue
+            raw_val = _extract_raw_value(elem)
+            stype, default_val = SUBTITLE_SETTING_SPECS[sid]
+            if raw_val == '' and default_val == '':
+                continue
+            if stype == 'boolean' and raw_val.strip() == '':
+                continue
+            if stype in ('integer', 'number') and raw_val.strip() == '':
+                continue
+            try:
+                if _write_typed(sub_settings, sid, stype, raw_val):
+                    migrated += 1
+            except Exception as e:
+                _log(f'migration: Failed migrating subtitle setting {sid}: {e}', xbmc.LOGWARNING)
 
-    _log(metrics.format_metric_line('subtitle_settings_migrated', count=migrated))
-    return migrated
+        try:
+            sub_settings.setBool(SUBTITLE_MIGRATION_MARKER_ID, True)
+        except Exception as e:
+            _log(f'migration: Failed setting {SUBTITLE_MIGRATION_MARKER_ID}: {e}', xbmc.LOGWARNING)
+
+        _log(metrics.format_metric_line('subtitle_settings_migrated', count=migrated))
+        return migrated
+    finally:
+        sub_settings = None
+        if subtitle_addon is None:
+            addon = None

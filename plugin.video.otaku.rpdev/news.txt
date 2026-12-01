@@ -1,7 +1,23 @@
 ========================
+[B]OTAKU RPDEV v6.10.2[/B]
+ChangeLog & Service Teardown
+========================
+
+v6.10.2 Highlights:
+  * Auto ChangeLog Popup Fix: Background Home widgets and
+    modals no longer consume changelog.version before you
+    open Otaku RPDev interactively after an update.
+  * Clean Service SWIG Teardown (service v1.3.2): Releases
+    standalone SettingsRouter proxies and collects cycles on
+    service shutdown, eliminating CPythonInvoker leak warnings.
+  * AniList & ListItem Hygiene: Filters null/literal-'None'
+    country, genre, trailer, studio, and fanart entries across
+    AniList browse lists and protects OAuth refresh tokens.
+
+--------------------------------
 [B]OTAKU RPDEV v6.10.1[/B]
 ChangeLog & Upgrade Fixes
-========================
+--------------------------------
 
 v6.10.1 Highlights:
   * ChangeLog & News Fix: Cleanly bounds news and changelog

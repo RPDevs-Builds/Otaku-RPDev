@@ -698,5 +698,135 @@ class TestKodiProfileMixinSample(KodiProfileMixin, unittest.TestCase):
         self.assertTrue(KodiProfile.is_strict_skin_controls())
 
 
+class TestAniListAndListItemNoneHygiene(unittest.TestCase):
+    """v6.10.2 regression: hostile AniList payloads & OAuth null tokens never pass None or literal 'None' to Kodi APIs."""
+
+    def test_hostile_anilist_browse_emits_zero_none_and_zero_literal_none_strings(self):
+        from unittest.mock import patch
+        from resources.lib.AniListBrowser import AniListBrowser
+        from resources.lib.ui import database
+
+        with KodiProfile('22'):
+            recorded_genres = []
+            recorded_countries = []
+            recorded_trailers = []
+            none_violations = []
+
+            li_probe = xbmcgui.ListItem('probe')
+            vinfo_cls = type(li_probe.getVideoInfoTag())
+            orig_set_genres = vinfo_cls.setGenres
+            orig_set_countries = vinfo_cls.setCountries
+            orig_set_trailer = vinfo_cls.setTrailer
+
+            def _cap_genres(self_v, genres):
+                recorded_genres.append(list(genres))
+                if any(g is None for g in genres):
+                    none_violations.append(('setGenres', genres))
+                return orig_set_genres(self_v, genres)
+
+            def _cap_countries(self_v, countries):
+                recorded_countries.append(list(countries))
+                if any(c is None for c in countries):
+                    none_violations.append(('setCountries', countries))
+                return orig_set_countries(self_v, countries)
+
+            def _cap_trailer(self_v, tr):
+                recorded_trailers.append(tr)
+                if tr is None:
+                    none_violations.append(('setTrailer', tr))
+                return orig_set_trailer(self_v, tr)
+
+            hostile_anime = [
+                {
+                    'id': 91001, 'idMal': 95001, 'format': 'TV', 'episodes': None, 'duration': None,
+                    'status': None, 'countryOfOrigin': None, 'averageScore': None,
+                    'description': None, 'genres': [None, '', 'Action'],
+                    'startDate': {'year': None, 'month': None, 'day': None},
+                    'title': {'romaji': 'Null Origin Show', 'english': None, 'userPreferred': None},
+                    'coverImage': {'extraLarge': None, 'large': 'https://img/fallback.jpg'},
+                    'trailer': {'site': 'youtube', 'id': None},
+                    'studios': {'edges': [{'isMain': True, 'node': {'name': None}}, {'isMain': False, 'node': {'name': 'Trigger'}}]},
+                    'characters': {'edges': [{'node': None, 'voiceActors': []}]},
+                    'stats': None,
+                },
+                {
+                    'id': 91002, 'idMal': 95002, 'format': 'TV', 'episodes': 12, 'duration': 24,
+                    'status': 'FINISHED', 'countryOfOrigin': 'JP', 'averageScore': 80,
+                    'description': 'Valid show', 'genres': ['Drama'],
+                    'startDate': {'year': 2025, 'month': 1, 'day': 1},
+                    'title': {'romaji': 'Valid Show', 'english': 'Valid Show', 'userPreferred': 'Valid Show'},
+                    'coverImage': {'extraLarge': 'https://img/p2.jpg'},
+                    'trailer': {'site': 'youtube', 'id': 'abc123'},
+                    'studios': {'edges': [{'isMain': True, 'node': {'name': 'MAPPA'}}]},
+                    'characters': {'edges': []},
+                },
+            ]
+
+            br = AniListBrowser()
+            with patch.object(vinfo_cls, 'setGenres', _cap_genres), \
+                 patch.object(vinfo_cls, 'setCountries', _cap_countries), \
+                 patch.object(vinfo_cls, 'setTrailer', _cap_trailer), \
+                 patch('resources.lib.ui.get_meta.collect_meta', return_value=None), \
+                 patch.object(database, 'get_show', return_value=None), \
+                 patch.object(database, 'update_show', return_value=None), \
+                 patch.object(database, 'get_show_meta', return_value={'art': database.dumps({'fanart': [None, '', 'https://f/valid.jpg']})}), \
+                 patch.object(database, 'get_unique_ids', return_value={'tvdb': None, 'tmdb': '42'}), \
+                 patch.object(database, 'get_offline_anime_metadata', return_value={}):
+                items = br.process_anilist_view(
+                    {'ANIME': hostile_anime, 'pageInfo': {'hasNextPage': False}},
+                    'trending_this_year?page=%d',
+                    1,
+                )
+                self.assertEqual(len(items), 2)
+                # Item 0: null countryOfOrigin -> [], null main studio falls back to 'Trigger', null trailer id omitted
+                self.assertEqual(items[0]['info']['country'], [])
+                self.assertEqual(items[0]['info']['genre'], ['Action'])
+                self.assertEqual(items[0]['info']['studio'], ['Trigger'])
+                self.assertNotIn('trailer', items[0]['info'])
+                self.assertEqual(items[0]['image']['poster'], 'https://img/fallback.jpg')
+
+                # Draw items via xbmc_add_dir and check fanart list with None always picks valid URL
+                control._artwork_cache.clear()
+                built = control.bulk_dir_list(items, True)
+                self.assertEqual(len(built), 2)
+                self.assertEqual(none_violations, [])
+                self.assertEqual(recorded_genres, [['Action'], ['Drama']])
+                self.assertEqual(recorded_countries, [['JP']])
+                self.assertEqual(recorded_trailers, ['plugin://plugin.video.youtube/play/?video_id=abc123'])
+
+                # Direct set_videotags defense for legacy [None] / ['None'] callers (e.g. OtakuBrowser / Watchlist)
+                li_legacy = xbmcgui.ListItem('legacy')
+                control.set_videotags(li_legacy, {'country': [None, 'None', ''], 'genre': [None, '']})
+                self.assertEqual(recorded_countries, [['JP']])  # skipped completely
+                self.assertEqual(recorded_genres, [['Action'], ['Drama']])  # skipped completely
+
+                # Direct xbmc_add_dir with fanart=[None, ''] and info=None falls back cleanly without crash
+                _, liz_fallback, _ = control.xbmc_add_dir(
+                    'Fallback', 'animes/1/', {'fanart': [None, '']}, None, [], True, True, False
+                )
+                self.assertIsNotNone(liz_fallback)
+
+    def test_kitsu_and_mal_oauth_refresh_ignore_null_access_token(self):
+        from unittest.mock import MagicMock, patch
+        from resources.lib.WatchlistFlavor.Kitsu import KitsuWLF
+        from resources.lib.WatchlistFlavor.MyAnimeList import MyAnimeListWLF
+
+        fake_resp = MagicMock()
+        fake_resp.ok = True
+        fake_resp.json.return_value = {'access_token': None, 'refresh_token': None}
+
+        control.setSetting('kitsu.token', 'keep_kitsu_tok')
+        control.setSetting('kitsu.refresh', 'keep_kitsu_ref')
+        with patch('resources.lib.WatchlistFlavor.Kitsu.client.post', return_value=fake_resp):
+            KitsuWLF().refresh_token()
+        self.assertEqual(control.getSetting('kitsu.token'), 'keep_kitsu_tok')
+
+        control.setSetting('mal.token', 'keep_mal_tok')
+        control.setSetting('mal.refresh', 'keep_mal_ref')
+        with patch('resources.lib.WatchlistFlavor.MyAnimeList.client.post', return_value=fake_resp):
+            MyAnimeListWLF().refresh_token()
+        self.assertEqual(control.getSetting('mal.token'), 'keep_mal_tok')
+
+
 if __name__ == '__main__':
     unittest.main()

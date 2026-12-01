@@ -19,13 +19,13 @@ Run from `/mnt/sharedroot/projects/RPDevs-Builds/Otaku-RPDev`:
 ```bash
 python3 scripts/audit_onn_logs.py --concerns docs/CONCERNS.md --json <scratch>/onn_audit.json
 ```
-- Reads `Next review offset` and `Log session started` from `docs/CONCERNS.md` and issues **only** an HTTP `GET http://10.13.0.16:8081/tail?offset=<N>` (timeout 10s; zero SSH/ADB subprocesses).
+- Reads primary timestamp cursor `Last line reviewed` (durable across Kodi shutdowns/log rotation) plus same-session fast-path `Next review offset` & `Log session started` from `docs/CONCERNS.md`, issuing **only** an HTTP `GET http://10.13.0.16:8081/tail?offset=<N>` (timeout 10s; zero SSH/ADB subprocesses).
 - For offline testing against captured fixtures:
   ```bash
   python3 scripts/audit_onn_logs.py --input tests/fixtures/onn_kodi_log_sample.txt --offset 0 --json -
   ```
-- Inspect `rotated` and `next_offset`: if `Starting Kodi (` appears, `X-Seek-Offset < requested_offset`, or the log head timestamp differs from `Log session started`, update `Log session started` and reset `Next review offset` to `next_offset`.
-- **Quad-Addon Version Tracking**: Track all 4 add-ons in `docs/CONCERNS.md` review headers and `_OTAKU_ADDON_IDS` stack attribution: `plugin.video.otaku.rpdev` (`v6.9.7`), `service.otaku.rpdev` (`v1.2.1`), `service.subtitles.otaku.rpdev` (`v1.1.1`), and `context.otaku.rpdev` (`v1.0.50`).
+- Always update `Last line reviewed` to `last_timestamp` after each review (and update `Log session started` / `Next review offset` to `next_offset` whenever `rotated` is true or `Log session started` changed).
+- **Quad-Addon Version Tracking**: Track all 4 add-ons in `docs/CONCERNS.md` review headers and `_OTAKU_ADDON_IDS` stack attribution: `plugin.video.otaku.rpdev`, `service.otaku.rpdev`, `service.subtitles.otaku.rpdev`, and `context.otaku.rpdev`.
 
 ## 2. Canonical Concern Taxonomy (`C-06`, `C-11`, `C-14`, `C-34`–`C-38`)
 Keep concern IDs strictly separated and aligned with `CONCERN_PATTERNS` in `scripts/audit_onn_logs.py` (enforced by `tests/lint/test_docs_and_customizations.py`):

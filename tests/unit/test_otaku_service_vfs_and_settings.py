@@ -254,6 +254,52 @@ class TestOtakuServiceVfsAndSettings(unittest.TestCase):
         with patch('otaku_service.migration.xbmc.getCondVisibility', return_value=False):
             self.assertTrue(migration.is_addon_registered('service.subtitles.otaku.rpdev'))
 
+    def test_settings_router_cleanup_and_sync_standalone_proxy_cleanup(self):
+        """v6.10.2 regression: SettingsRouter.cleanup() and sync.cleanup_proxies() release all SWIG handles."""
+        # 1) Standalone SettingsRouter(state_host=None) populates proxies then releases them via cleanup()
+        router = settings_proxy.SettingsRouter(state_host=None)
+        router.homeWindow._cached = MagicMock()
+        router.settings._addon = MagicMock()
+        router.settings._cached = MagicMock()
+        router.service_settings._addon = MagicMock()
+        router.service_settings._cached = MagicMock()
+        router.subtitle_settings._addon = MagicMock()
+        router.subtitle_settings._cached = MagicMock()
+        router._settings_cache['s_k'] = 'v'
+        router._artwork_cache['a_k'] = 'v'
+
+        router.cleanup()
+        self.assertIsNone(router.homeWindow._cached)
+        self.assertIsNone(router.settings._addon)
+        self.assertIsNone(router.settings._cached)
+        self.assertIsNone(router.service_settings._addon)
+        self.assertIsNone(router.service_settings._cached)
+        self.assertIsNone(router.subtitle_settings._addon)
+        self.assertIsNone(router.subtitle_settings._cached)
+        self.assertEqual(router._settings_cache, {})
+        self.assertEqual(router._artwork_cache, {})
+
+        # 2) sync._STANDALONE_SETTINGS is released & cleared cleanly (and second call is a safe no-op)
+        standalone = sync._default_settings()
+        standalone.homeWindow._cached = MagicMock()
+        standalone.service_settings._cached = MagicMock()
+        self.assertIs(sync._STANDALONE_SETTINGS, standalone)
+        sync.cleanup_proxies()
+        self.assertIsNone(sync._STANDALONE_SETTINGS)
+        self.assertIsNone(standalone.homeWindow._cached)
+        self.assertIsNone(standalone.service_settings._cached)
+        sync.cleanup_proxies()  # idempotent no-op
+
+        # 3) control.release_kodi_proxies() releases control._settings_router (keeping _state_host) + sync standalone
+        control._settings_router.homeWindow._cached = MagicMock()
+        standalone2 = sync._default_settings()
+        standalone2.settings._cached = MagicMock()
+        control.release_kodi_proxies()
+        self.assertIsNone(control._settings_router.homeWindow._cached)
+        self.assertIs(control._settings_router._state_host, control)
+        self.assertIsNone(sync._STANDALONE_SETTINGS)
+        self.assertIsNone(standalone2.settings._cached)
+
 
 if __name__ == '__main__':
     unittest.main()
