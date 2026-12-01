@@ -17,6 +17,23 @@ class Route:
 
     def __call__(self, func):
         self.func = func
+        for existing in ROUTES:
+            if existing.path == self.path and existing.wildcard == self.wildcard:
+                if existing.func is func:
+                    return func
+                try:
+                    import xbmc
+                    old_name = getattr(existing.func, '__name__', repr(existing.func))
+                    new_name = getattr(func, '__name__', repr(func))
+                    suffix = '*' if self.wildcard else ''
+                    xbmc.log(
+                        f"OTAKU RPDEV: Router duplicate route '{self.path}{suffix}' overriding {old_name} with {new_name}",
+                        xbmc.LOGWARNING,
+                    )
+                except Exception:
+                    pass
+                existing.func = func
+                return func
         ROUTES.append(self)
         return func
 

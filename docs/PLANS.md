@@ -18,12 +18,12 @@
 
 ## 2. Current Baseline & Verification Metrics (`v6.9.7` Quad-Addon Baseline)
 
-- **Quad-Addon Footprint**: `4` add-ons (`plugin.video.otaku.rpdev v6.9.7` [`145` `.py`], `service.otaku.rpdev v1.2.1` [`10` `.py`], `service.subtitles.otaku.rpdev v1.1.1` [`1` `.py`], `context.otaku.rpdev v1.0.50` [`1` runtime `.py` + `2` scripts]), **`157` tracked source files**, **`2,395` functions (`1,673` public)**, **`42` 1080i skin XMLs**, **`521` declared settings** (`431` plugin + `61` service + `29` subtitle), `SCHEMA_VERSION = '1.0.17'`, and **11-row `SeriesProfileDialog`**.
+- **Quad-Addon Footprint**: `4` add-ons (`plugin.video.otaku.rpdev v6.9.7` [`155` `.py`], `service.otaku.rpdev v1.2.1` [`13` `.py`], `service.subtitles.otaku.rpdev v1.1.1` [`1` `.py`], `context.otaku.rpdev v1.0.50` [`1` runtime `.py` + `2` scripts]), **`170` tracked source files**, **`2,459` functions (`1,707` public)**, **`42` 1080i skin XMLs**, **`521` declared settings** (`431` plugin + `61` service + `29` subtitle), `SCHEMA_VERSION = '1.0.17'`, and **11-row `SeriesProfileDialog`**.
 - **Unified Offline Verification Gate (`python3 scripts/verify_all.py --fail-below 65`)**: **PASS**
   - **Silo 1 (`ruff`)**: `E9,F63,F7,F82,F811,F405,F541` across all **4 add-ons**, `tests/`, and `scripts/` — **0 violations**.
   - **Silo 2 (`compileall`)**: Bytecode compilation across Python 3.11–3.14 — **0 errors**.
-  - **Silo 3 (`unittest+cov` / `--runner pytest` default, `--runner unittest` fallback)**: **`1,303` `pytest` main tests** (`1,217` `unittest` discover; **`1,376` `test_*` AST defs** across `tests/lint/` [`47`], `tests/unit/` [`1,198`], `tests/integration/` [`13`], `tests/e2e_v630/` [`118`]) under strict project warnings-as-errors (`-W error::DeprecationWarning:resources -W error::ResourceWarning:resources`).
-  - **Silo 4 (`coverage`)**: **100.0% module coverage (`157/157` files)** and **`76.91%` function coverage** (against mechanically enforced `--fail-below 65`) via zero-overhead PEP 669 `sys.monitoring`.
+  - **Silo 3 (`unittest+cov` / `--runner pytest` default, `--runner unittest` fallback)**: **`1,387` `pytest` main tests** across `tests/lint/` (`47`), `tests/unit/`, and `tests/integration/` (`13`) under strict project warnings-as-errors (`-W error::DeprecationWarning:resources -W error::ResourceWarning:resources`).
+  - **Silo 4 (`coverage`)**: **100.0% module coverage (`170/170` files)** and **`77.39%` function coverage** (against mechanically enforced `--fail-below 65`) via zero-overhead PEP 669 `sys.monitoring`.
 - **Opaque-Box E2E Suite (`python3 scripts/e2e_v630_suite.py`)**: **`140/140` tests passing** (`suite_cr.py`: `72`, `suite_sp.py`: `24`, `suite_nf.py`: `24`, plus `20` inherited `test_v630_wave3_features`; see [TESTS.md](TESTS.md)).
 - **Live Read-Only ONN `10.13.0.16` Telemetry ([CONCERNS.md](CONCERNS.md) Review #27, `offset=309114`)**:
   - `R-01` through `R-67` verified resolved across production and local E2E.

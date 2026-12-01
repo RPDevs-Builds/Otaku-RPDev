@@ -1,6 +1,6 @@
 # Otaku-RPDev Comprehensive Test Suite Inventory & Expansion Guide
 
-Complete audit and reference map of the **Otaku-RPDev** test suite (**1,376 `test_*` AST definitions** across **118 `test_*.py` + 3 `suite_*.py` files** in `tests/lint/`, `tests/unit/`, `tests/integration/`, and `tests/e2e_v630/` — executing **`1,303` `pytest` / `1,217` `unittest` main tests + `140` `e2e_v630_suite.py` tests**), broken down across all **4 add-ons** (`157` source files, `2,395` functions / `1,673` public) with live function-coverage data (`76.91%` at `v6.9.7`) and an actionable expansion roadmap.
+Complete audit and reference map of the **Otaku-RPDev** test suite across `tests/lint/`, `tests/unit/`, `tests/integration/`, and `tests/e2e_v630/` — executing **`1,387` `pytest` main tests + `140` `e2e_v630_suite.py` tests**, broken down across all **4 add-ons** (`170` source files, `2,459` functions / `1,707` public) with live function-coverage data (`77.39%` post-Wave-3 at `v6.9.7`) and an actionable expansion roadmap.
 
 > **Related Docs:** [TESTING.md](TESTING.md) (6-silo rules & how to write tests) · [AUTOMATION.md](AUTOMATION.md) (CI/CD & `verify_all.py`) · [FEATURES.md](FEATURES.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [AGENTS.md](../AGENTS.md)
 
@@ -47,7 +47,7 @@ Enforces invariants across all **4 add-ons** (`plugin.video.otaku.rpdev`, `servi
 #### 1. Core UI, Router, WindowXML & Settings
 - **Settings & Schema**: `test_all_settings_outcomes.py` (`14` — **`521`** declared settings across `431` plugin + `61` service + `29` subtitle), `test_settings_schema_and_code_references.py` (`15`), `test_settings_manager.py` (`13`), `test_settings_routes_audit.py` (`2`), `test_setup_wizard.py` (`12`), `test_clean_settings.py` (`5`), `test_settings_and_changelog.py` (`13`).
 - **Sprint Hardening, Release-Group, Kodi 22 & Coverage Expansion**: `test_ws1_to_ws5_sprint_features.py` (`16` — WS-1..WS-5), `test_coverage_core_ui.py` (`35`), `test_browsers_mal_and_otaku_coverage.py` (`6`), `test_debrid_providers_deep_coverage.py` (`5`), `test_watchlist_kitsu_and_flavors_coverage.py` (`2`), `test_embed_extractor_and_context_xml_coverage.py` (`3`), `test_release_group_pinning.py` (`11` — `SCHEMA_VERSION = '1.0.17'`, 40-group multi-select, global sort/filter tie-breaking, `context.otaku.seriesprofile`), `test_kodi22_piers_integrations.py` (`10` — `NF-15` AniChart inline trailers, `NF-16` CEC/standby throttling, HDR `setHdrType` badges, `@Route('deeplink/*')`), `test_log_audit_fixes.py` (`16` — `v6.9.2`–`v6.9.3` ONN audit fixes: service registration wait, SWIG proxy cleanup, AnimePahe mirror/CF rotation, `MAX_AUTO_ATTEMPTS=10`, `buffer_stall` 30s guard, HLS `-0.25s` nudge, 3GB+ memory scaling).
-- **WindowXML & UI Events**: `test_windows_dialogs.py` (`4`), `test_windowxml_event_dispatch.py` (`16`), `test_listitem_builder.py` (`15`), `test_kodi_video_db.py` (`10`), `test_end_user_ui_and_routes.py` (`6`), `test_ui_core_engine.py` (`10`), `test_clear_cache_dialog.py` (`11`), `test_menu_order.py` (`23`), `test_menu_auto_refresh.py` (`6`), `test_colors.py` (`3`), `test_changelog_dismissal.py` (`4`), `test_v640_features.py` (`4` — NF-12 11-row `SeriesProfileDialog` save/cancel/back close & overrides).
+- **WindowXML, Core Submodules & Router**: `test_windows_dialogs.py` (`4`), `test_windowxml_event_dispatch.py` (`16`), `test_listitem_builder.py` (`15`), `test_kodi_video_db.py` (`10`), `test_control_submodules.py` (`17`), `test_playback_monitor_and_scrobble.py` (`13`), `test_router_and_tools_split.py` (`8`), `test_end_user_ui_and_routes.py` (`6`), `test_ui_core_engine.py` (`10`), `test_clear_cache_dialog.py` (`11`), `test_menu_order.py` (`23`), `test_menu_auto_refresh.py` (`6`), `test_colors.py` (`3`), `test_changelog_dismissal.py` (`4`), `test_v640_features.py` (`4` — NF-12 11-row `SeriesProfileDialog` save/cancel/back close & overrides).
 
 #### 2. Scrapers, Candidate Scoring & Filtering
 - **Top-100 & Scoring Matrix**: `test_top100_hermetic_regression.py` (`5` — 576-title matrix across all 7 scrapers), `test_scraper_candidate_scoring.py` (`16`), `test_centralized_title_scoring.py` (`17`), `test_part_filter.py` (`5`), `test_source_type_filter.py` (`6`).
@@ -121,18 +121,18 @@ Enforces invariants across all **4 add-ons** (`plugin.video.otaku.rpdev`, `servi
 
 ## 5. Live Coverage Snapshot & Expansion Roadmap
 
-From `python3 scripts/audit_function_coverage.py --fail-below 65` (`1,303` `pytest` / `1,217` `unittest` main tests at **`v6.9.7`**):
-- **Overall**: **`157/157` (`100.0%`)** source files covered across all 4 add-ons; **`76.91%`** total function coverage across **`2,395`** functions (**`1,673`** public functions), `+8.32%` above the `v6.4.11` baseline (`68.59%`) and well above the mechanically enforced `--fail-below 65` threshold.
+From `python3 scripts/audit_function_coverage.py --fail-below 65` (`1,387` `pytest` main tests post-Waves 1–3):
+- **Overall**: **`170/170` (`100.0%`)** source files covered across all 4 add-ons; **`77.39%`** total function coverage across **`2,459`** functions (**`1,707`** public functions), `+8.80%` above the `v6.4.11` baseline (`68.59%`) and well above the mechanically enforced `--fail-below 65` threshold.
 
-### Quad-Addon Source & Coverage Inventory (`v6.9.7`)
+### Quad-Addon Source & Coverage Inventory (`v6.9.7` Post-Waves 1–3)
 
 | Add-on | Tracked `.py` Files | Total Functions | Public Functions | File Coverage |
 |---|---|---|---|---|
-| `plugin.video.otaku.rpdev` (`v6.9.7`) | `145` | `2,282` | `1,615` | `100.0%` (`145/145`) |
-| `service.otaku.rpdev` (`v1.2.1`) | `10` | `94` | `53` | `100.0%` (`10/10`) |
+| `plugin.video.otaku.rpdev` (`v6.9.7`) | `155` | `2,187` | `1,540` | `100.0%` (`155/155`) |
+| `service.otaku.rpdev` (`v1.2.1`) | `13` | `253` | `162` | `100.0%` (`13/13`) |
 | `service.subtitles.otaku.rpdev` (`v1.1.1`) | `1` | `13` | `3` | `100.0%` (`1/1`) |
 | `context.otaku.rpdev` (`v1.0.50`) | `1` (+`2` offline scripts) | `6` | `2` | `100.0%` (`1/1`) |
-| **Total (Quad-Addon)** | **`157`** | **`2,395`** | **`1,673`** | **`100.0%` (`157/157`) · `76.91%` functions** |
+| **Total (Quad-Addon)** | **`170`** | **`2,459`** | **`1,707`** | **`100.0%` (`170/170`) · `77.39%` functions** |
 
 ### Strategic Expansion Targets by Add-on (Next Target: `>= 80.0%`)
 

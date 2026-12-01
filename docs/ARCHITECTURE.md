@@ -15,7 +15,7 @@ Detailed reference for developers and contributors working on the quad-addon sui
 
 ```text
 Otaku-RPDev/
-├── plugin.video.otaku.rpdev/           # v6.9.7 primary video add-on (147 .py modules)
+├── plugin.video.otaku.rpdev/           # v6.9.7 primary video add-on (155 .py modules)
 │   ├── default.py                      # Plugin router dispatch (async changelog offload, modal/widget guarded)
 │   ├── service.py                      # Thin backwards-compatible shim delegating to otaku_service.{daemon,sync}
 │   └── resources/
@@ -23,10 +23,10 @@ Otaku-RPDev/
 │       ├── data/domains.json           # Dynamic provider domain registry & mirror lists
 │       ├── skins/Default/1080i/        # 42 custom 1080i WindowXML / WindowXMLDialog templates
 │       └── lib/
-│           ├── Main.py & routes/       # Explicit re-exports + modular routes (cloud, history, playback, search, subtitles, tools)
+│           ├── Main.py & routes/       # Explicit re-exports + modular routes (cloud, history, playback, search, subtitles, tools facade + tools_{auth,db,settings,diagnostics})
 │           ├── pages/                  # Torrent, Usenet & embed scrapers + orchestrator (__init__.py)
 │           ├── debrid/                 # Real-Debrid, Premiumize, AllDebrid, Debrid-Link, TorBox, EasyDebrid, Easynews
-│           ├── ui/                     # control.py, listitem_builder.py, kodi_video_db.py, database.py, database_sync.py, client.py, domains.py (plugin adapters wrapping otaku_service leaf modules), player.py, source_utils.py, embed_extractor.py, settings_manager.py
+│           ├── ui/                     # control.py (slim facade), kodi_dialogs.py, system_info.py, listitem_builder.py, kodi_video_db.py, player.py, playback_monitor.py, scrobble_dispatcher.py, router.py (idempotent dedup guard), database.py, database_sync.py, client.py, domains.py (plugin adapters wrapping otaku_service leaf modules), source_utils.py, embed_extractor.py, settings_manager.py
 │           ├── subtitles/              # Subtitle Intelligence v2 (8 providers, Season Pack demotion, S1E21+ search, SDH stripper, chapter calibration, dual BCP 47 / ISO 639-2 matcher)
 │           ├── endpoints/              # 15 endpoint modules (anilist, mal, malsync, tmdb, tvdb, anidb, simkl, mdblist, fanart, animeschedule, teamup, anime_filler, aniskip, anime_skip, introdb)
 │           ├── indexers/               # 7 indexers (otaku, otaku_next_up, jikanmoe, anizip, kitsu, simkl, anidb)

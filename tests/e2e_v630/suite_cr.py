@@ -655,6 +655,10 @@ class TestCR03ModalDisposalAndDocsSync(unittest.TestCase):
     def test_cr03_t1_ast_all_domodal_and_run_calls_wrapped_in_try_finally(self):
         targets = [
             os.path.join(ADDON_ROOT, 'resources', 'lib', 'routes', 'tools.py'),
+            os.path.join(ADDON_ROOT, 'resources', 'lib', 'routes', 'tools_auth.py'),
+            os.path.join(ADDON_ROOT, 'resources', 'lib', 'routes', 'tools_db.py'),
+            os.path.join(ADDON_ROOT, 'resources', 'lib', 'routes', 'tools_settings.py'),
+            os.path.join(ADDON_ROOT, 'resources', 'lib', 'routes', 'tools_diagnostics.py'),
             os.path.join(ADDON_ROOT, 'service.py'),
             os.path.join(ADDON_ROOT, 'resources', 'lib', 'Main.py'),
             os.path.join(ADDON_ROOT, 'resources', 'lib', 'WatchlistIntegration.py'),

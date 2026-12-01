@@ -2,7 +2,7 @@
 
 > **Related Docs:** [CORE_MODULE_SYMBOLS_AND_ROUTING.md](CORE_MODULE_SYMBOLS_AND_ROUTING.md) · [KODI_SWIG_AND_UI_STANDARDS.md](KODI_SWIG_AND_UI_STANDARDS.md) · [TRANSITIVE_IMPORT_MATRIX.md](TRANSITIVE_IMPORT_MATRIX.md) · [FUNCTION_COVERAGE_CONTINUITY_MATRIX.md](FUNCTION_COVERAGE_CONTINUITY_MATRIX.md) · [REGRESSION_VERIFICATION_MATRIX.md](REGRESSION_VERIFICATION_MATRIX.md) · [TESTING.md](TESTING.md) · [TESTS.md](TESTS.md)
 
-This document is an AST-verified ground-truth catalog of every mock/patch target, mutable module global, singleton proxy, `WatchlistPlayer`/`WindowXML` direct instance attribute contract, and test harness teardown lifecycle across the **129** Python files under [`tests/`](../tests/conftest.py) (`plugin.video.otaku.rpdev v6.9.7`, `service.otaku.rpdev v1.2.1`, `service.subtitles.otaku.rpdev v1.1.1`, `context.otaku.rpdev v1.0.50`).
+This document is an AST-verified ground-truth catalog of every mock/patch target, mutable module global, singleton proxy, `WatchlistPlayer`/`WindowXML` direct instance attribute contract, and test harness teardown lifecycle across `tests/` (`plugin.video.otaku.rpdev v6.9.7`, `service.otaku.rpdev v1.2.1`, `service.subtitles.otaku.rpdev v1.1.1`, `context.otaku.rpdev v1.0.50`). Following Waves 1–3 facade decomposition, all Category A/B/C patch targets on `control.*`, `client.*`, `player.*`, and `routes.tools.*` remain 100% live via dynamic `_ctrl()` / `state_host` resolution, thin `client.<verb> -> client.request` delegation, and `routes/tools.py` non-`__all__` module imports (`control`, `database`, `domains`, `utils`).
 
 ---
 

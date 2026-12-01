@@ -1,21 +1,19 @@
 """
-control.py - Otaku Addon Control & Settings Layer
+control.py - Otaku Addon Control & Settings Facade
 ==================================================
-Central hub for addon-wide constants, settings access, GUI helpers,
-directory listing, and Kodi integration utilities.
+Central hub for addon-wide constants, settings routing, logging,
+and backwards-compatible re-exports of extracted UI/service helpers.
 
 Architecture
 ------------
-Constants    - Addon ID, paths, database files, Kodi objects
-Settings     - Cached getters/setters (window property → in-memory → Kodi API)
-Logging      - Unified log() helper with level mapping
+Constants    - Addon ID, paths, database files, Kodi SWIG proxies
+Settings     - Cached 3-way SettingsRouter (otaku_service.settings_proxy)
+Logging      - Unified sanitized log() & log_metric() helpers
 Debrid/WL    - Helper functions for enabled services
-GUI/Dialogs  - Dialog wrappers, notifications, keyboard input
-VideoTags    - ListItem metadata builder (set_videotags)
-Directory    - draw_items / bulk_dir_list / xbmc_add_dir
-View Types   - Container view mode helpers
-Context Menu - process_context() for dynamic context menu caching
-Utilities    - Misc helpers (clipboard, color, refresh, abort)
+GUI/Dialogs  - Re-exported from ui/kodi_dialogs.py
+System/HW    - Re-exported from ui/system_info.py (RAM, C-37, Web-PDB, CEC)
+VideoTags    - Re-exported from ui/listitem_builder.py
+VFS/JSON     - Re-exported from otaku_service.vfs & otaku_service.safe_json
 """
 
 import xbmc
@@ -25,12 +23,10 @@ import xbmcplugin
 import xbmcvfs
 import os
 import sys
-import json
-import shutil
-import subprocess
 import re
 
-from urllib import parse
+from resources.lib.ui import kodi_dialogs as _kodi_dialogs
+from resources.lib.ui import system_info as _system_info
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -39,50 +35,38 @@ from urllib import parse
 
 _artwork_cache = {}
 
+# — System / Hardware / Memory Watermark / Web-PDB / CEC Re-exports —
+_32BIT_VMSIZE_GUARD_MB = _system_info._32BIT_VMSIZE_GUARD_MB
+_MEMORY_PRESSURE_PROP = _system_info._MEMORY_PRESSURE_PROP
+_MEMORY_CONCURRENCY_PROP = _system_info._MEMORY_CONCURRENCY_PROP
+_CEC_INT_POWER_MAP = _system_info._CEC_INT_POWER_MAP
+_STANDBY_POWER_STATES = _system_info._STANDBY_POWER_STATES
+_ACTIVE_POWER_STATES = _system_info._ACTIVE_POWER_STATES
+_NON_MODAL_DIALOG_IDS = _system_info._NON_MODAL_DIALOG_IDS
+_NullContext = _system_info._NullContext
 
-def get_device_ram_mb() -> int | None:
-    """Return total physical RAM in MB, or None if undetermined."""
-    ram_mb = None
-    try:
-        with open('/proc/meminfo', 'r') as f:
-            for line in f:
-                if line.startswith('MemTotal:'):
-                    ram_mb = int(line.split()[1]) // 1024
-                    break
-    except (OSError, ValueError, IndexError):
-        pass
-
-    if ram_mb is None:
-        try:
-            ram_mb = (os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES')) // (1024 * 1024)
-        except (AttributeError, ValueError, OSError):
-            pass
-    return ram_mb
-
-
-def is_low_memory() -> bool:
-    """Return True if device has <= 2GB RAM or is running on a 32-bit architecture."""
-    if sys.maxsize <= 2**31 - 1:
-        return True
-    ram_mb = get_device_ram_mb()
-    return ram_mb is not None and ram_mb <= 2048
-
-
-def _detect_max_threads() -> int:
-    """Determine thread limit based on available physical memory and CPU count."""
-    cpu = os.cpu_count() or 4
-    ram_mb = get_device_ram_mb()
-
-    if ram_mb is not None and ram_mb <= 2048:
-        # Low-spec Android TV / Fire TV stick (<= 2 GB RAM)
-        return max(2, min(cpu, 4))
-    elif ram_mb is not None and ram_mb <= 4096:
-        # Mid-tier box (<= 4 GB RAM)
-        return max(2, min(cpu, 6))
-    else:
-        # High-spec device or PC
-        return max(2, min(cpu, 8))
-
+get_device_ram_mb = _system_info.get_device_ram_mb
+is_low_memory = _system_info.is_low_memory
+_detect_max_threads = _system_info._detect_max_threads
+is_32bit_process = _system_info.is_32bit_process
+get_process_memory_mb = _system_info.get_process_memory_mb
+_trim_native_heap = _system_info._trim_native_heap
+enforce_memory_watermark = _system_info.enforce_memory_watermark
+clean_memory = _system_info.clean_memory
+_load_webpdb = _system_info._load_webpdb
+get_webpdb_port = _system_info.get_webpdb_port
+is_webpdb_port_in_use = _system_info.is_webpdb_port_in_use
+stop_webpdb_trace = _system_info.stop_webpdb_trace
+start_webpdb_trace = _system_info.start_webpdb_trace
+webpdb_post_mortem_context = _system_info.webpdb_post_mortem_context
+_query_kodi22_power_status = _system_info._query_kodi22_power_status
+get_device_power_status = _system_info.get_device_power_status
+is_device_in_standby = _system_info.is_device_in_standby
+get_cec_adapter_names = _system_info.get_cec_adapter_names
+get_database_name = _system_info.get_database_name
+has_active_modal_dialog = _system_info.has_active_modal_dialog
+is_interactive_video_nav = _system_info.is_interactive_video_nav
+is_addon_visible = _system_info.is_addon_visible
 
 max_threads = _detect_max_threads()
 
@@ -280,13 +264,6 @@ sleep = xbmc.sleep
 #  Logging
 # ═══════════════════════════════════════════════════════════════════════════
 
-def closeBusyDialog():
-    if xbmc.getCondVisibility('Window.IsActive(busydialog)'):
-        execute('Dialog.Close(busydialog)')
-    if xbmc.getCondVisibility('Window.IsActive(busydialognocancel)'):
-        execute('Dialog.Close(busydialognocancel)')
-
-
 # Pre-compiled regex patterns for sensitive data sanitization
 _RE_AUTH_BEARER = re.compile(r'(?i)(bearer\s+)([a-zA-Z0-9_\-\.]{8,})')
 _RE_URL_PARAMS = re.compile(r'(?i)([\?&][a-zA-Z0-9_\-\.]*?(?:key|token|auth|secret|password)[a-zA-Z0-9_\-\.]*?=)([^&\s]+)')
@@ -387,25 +364,6 @@ def enabled_watchlists():
     return [x for x in watchlists if getSetting(f'{x}.token') != '' and getBool(f'{x}.enabled')]
 
 
-def copy2clip(txt):
-    platform = sys.platform
-    if platform == 'win32':
-        try:
-            subprocess.run(['clip'], input=str(txt), text=True, check=False)
-            return True
-        except (AttributeError, OSError):
-            pass
-    return False
-
-
-def colorstr(text, color='deepskyblue'):
-    return f"[COLOR {color}]{text}[/COLOR]"
-
-
-def refresh():
-    execute('Container.Refresh')
-
-
 # ═══════════════════════════════════════════════════════════════════════════
 #  Settings - Cached Getters & Setters
 # ═══════════════════════════════════════════════════════════════════════════
@@ -487,297 +445,48 @@ def process_context():
 
 
 # ═══════════════════════════════════════════════════════════════════════════
-#  Window Properties & URL Helpers
+#  GUI - Dialogs, Notifications, Window Properties & URL Re-exports
 # ═══════════════════════════════════════════════════════════════════════════
 
-def setGlobalProp(property, value):
-    val_str = str(value if value is not None else '')
-    if len(val_str.encode('utf-8')) > 65536:
-        try:
-            log(f"Global property '{property}' exceeds 64KB ceiling ({len(val_str.encode('utf-8'))} bytes), rejecting write", 'warning')
-        except Exception:
-            pass
-        return
-    homeWindow.setProperty(property, val_str)
+_RE_KODI_TAG = _kodi_dialogs._RE_KODI_TAG
+_RE_CONTROL_CHARS = _kodi_dialogs._RE_CONTROL_CHARS
 
-
-def getGlobalProp(property):
-    return homeWindow.getProperty(property)
-
-
-def clearGlobalProp(property):
-    homeWindow.clearProperty(property)
-
-
-def getInfoLabel(label):
-    return xbmc.getInfoLabel(label)
-
-
-def lang(x):
-    return language(x)
-
-
-def addon_url(url):
-    return f"plugin://{ADDON_ID}/{url}"
-
-
-def get_plugin_url(url):
-    addon_base = addon_url('')
-    return url[len(addon_base):]
-
-
-def get_plugin_params(param):
-    return dict(parse.parse_qsl(param.replace('?', '')))
-
-
-def get_payload_params(url):
-    url_list = url.rsplit('?', 1)
-    if len(url_list) == 1:
-        url_list.append('')
-    payload, params = url_list
-    return get_plugin_url(payload), get_plugin_params(params)
-
-
-def exit_code():
-    if getSetting('reuselanguageinvoker.status') == 'Enabled':
-        exit_(0)
-
-
-def keyboard(title, text=''):
-    keyboard_ = xbmc.Keyboard(text, title, False)
-    keyboard_.doModal()
-    if keyboard_.isConfirmed():
-        return keyboard_.getText()
-    return keyboard_.getText() if keyboard_.isConfirmed() else ""
+closeBusyDialog = _kodi_dialogs.closeBusyDialog
+copy2clip = _kodi_dialogs.copy2clip
+colorstr = _kodi_dialogs.colorstr
+refresh = _kodi_dialogs.refresh
+setGlobalProp = _kodi_dialogs.setGlobalProp
+getGlobalProp = _kodi_dialogs.getGlobalProp
+clearGlobalProp = _kodi_dialogs.clearGlobalProp
+getInfoLabel = _kodi_dialogs.getInfoLabel
+lang = _kodi_dialogs.lang
+addon_url = _kodi_dialogs.addon_url
+get_plugin_url = _kodi_dialogs.get_plugin_url
+get_plugin_params = _kodi_dialogs.get_plugin_params
+get_payload_params = _kodi_dialogs.get_payload_params
+exit_code = _kodi_dialogs.exit_code
+keyboard = _kodi_dialogs.keyboard
+wait_loop = _kodi_dialogs.wait_loop
+sanitize_dialog_text = _kodi_dialogs.sanitize_dialog_text
+closeAllDialogs = _kodi_dialogs.closeAllDialogs
+ok_dialog = _kodi_dialogs.ok_dialog
+textviewer_dialog = _kodi_dialogs.textviewer_dialog
+yesno_dialog = _kodi_dialogs.yesno_dialog
+yesnocustom_dialog = _kodi_dialogs.yesnocustom_dialog
+notify = _kodi_dialogs.notify
+input_dialog = _kodi_dialogs.input_dialog
+multiselect_dialog = _kodi_dialogs.multiselect_dialog
+select_dialog = _kodi_dialogs.select_dialog
+numeric_dialog = _kodi_dialogs.numeric_dialog
+context_menu = _kodi_dialogs.context_menu
+browse = _kodi_dialogs.browse
+jsonrpc = _kodi_dialogs.jsonrpc
+kodi_get_setting = _kodi_dialogs.kodi_get_setting
 
 
 # ═══════════════════════════════════════════════════════════════════════════
-#  GUI - Dialogs & Notifications
+#  Session Lifecycle & Proxy Cleanup
 # ═══════════════════════════════════════════════════════════════════════════
-
-def wait_loop(step: int, timeout: int, path: str, path2: str = '', *, require_item_count=False):
-    """
-    :param step: Step wait time in ms
-    :param timeout: max timeout time in ms
-    :param path: path to match Container.FolderPath
-    :param path2: path2 to match Container.FolderPath
-    :param require_item_count: if True, also wait until Container.NumItems parses as int > 0
-    """
-    step = max(1, step)
-    max_loop = max(1, int(timeout / step))
-    for i in range(max_loop):
-        xbmc.sleep(step)
-        if xbmcgui.getCurrentWindowId() == 10025:
-            kodi_path = xbmc.getInfoLabel('Container.FolderPath')
-            paths_ok = path in kodi_path or (path2 and path2 in kodi_path)
-            if paths_ok:
-                if xbmc.getCondVisibility("Container.IsUpdating"):
-                    continue
-                if require_item_count:
-                    try:
-                        n = int(xbmc.getInfoLabel('Container.NumItems'))
-                    except ValueError:
-                        continue
-                    if n <= 0:
-                        continue
-                break
-    else:
-        log(f"Waited ({step * max_loop}ms) for path {xbmc.getInfoLabel('Container.FolderPath')}")
-
-
-_32BIT_VMSIZE_GUARD_MB = 2600.0
-_MEMORY_PRESSURE_PROP = 'otaku.memory_pressure'
-_MEMORY_CONCURRENCY_PROP = 'otaku.memory_concurrency_limit'
-
-
-def is_32bit_process(force_override=None) -> bool:
-    """Return True when running in a 32-bit process (or when explicitly overridden in tests)."""
-    if force_override is not None:
-        return bool(force_override)
-    return sys.maxsize <= (2**32)
-
-
-def get_process_memory_mb(status_path='/proc/self/status'):
-    """Read Linux /proc/self/status VmRSS and VmSize in MB, returning None on unsupported platforms."""
-    try:
-        with open(status_path, 'r', encoding='utf-8', errors='replace') as f:
-            rss_kb = None
-            vmsize_kb = None
-            for line in f:
-                if line.startswith('VmRSS:'):
-                    parts = line.split()
-                    if len(parts) >= 2:
-                        rss_kb = int(parts[1])
-                elif line.startswith('VmSize:'):
-                    parts = line.split()
-                    if len(parts) >= 2:
-                        vmsize_kb = int(parts[1])
-                if rss_kb is not None and vmsize_kb is not None:
-                    break
-            if rss_kb is None and vmsize_kb is None:
-                return None
-            return {
-                'rss_mb': round((rss_kb or 0) / 1024.0, 2),
-                'vmsize_mb': round((vmsize_kb or 0) / 1024.0, 2),
-            }
-    except (OSError, ValueError, TypeError, IndexError):
-        return None
-
-
-def _trim_native_heap(trim_fn=None) -> bool:
-    """Release freed native heap pages via glibc malloc_trim(0) or Android Bionic mallopt(-101, 0)."""
-    if trim_fn is not None:
-        try:
-            return bool(trim_fn())
-        except Exception:
-            return False
-    try:
-        import ctypes
-        for lib_name in ('libc.so.6', 'libc.so', None):
-            try:
-                libc = ctypes.CDLL(lib_name)
-                trim_func = getattr(libc, 'malloc_trim', None)
-                if trim_func:
-                    trim_func.argtypes = [ctypes.c_size_t]
-                    trim_func.restype = ctypes.c_int
-                    trim_func(0)
-                    return True
-                mallopt_func = getattr(libc, 'mallopt', None)
-                if mallopt_func and lib_name == 'libc.so':
-                    mallopt_func.argtypes = [ctypes.c_int, ctypes.c_int]
-                    mallopt_func.restype = ctypes.c_int
-                    if mallopt_func(-101, 0):
-                        return True
-            except (OSError, AttributeError, TypeError, ValueError):
-                continue
-    except Exception as e:
-        log(f"malloc_trim warning: {e}", 'debug')
-    return False
-
-
-def enforce_memory_watermark(
-    context='service',
-    multipage_worker=None,
-    status_path='/proc/self/status',
-    force_32bit=None,
-    trim_fn=None,
-):
-    """Enforce C-37 32-bit Android ARM RSS/VmSize watermark guard with hysteresis recovery."""
-    is_32bit = is_32bit_process(force_override=force_32bit)
-    mem = get_process_memory_mb(status_path=status_path)
-    watermark_mb = float(getInt('general.memory_watermark_mb', default=900) or 900)
-    if watermark_mb <= 0:
-        watermark_mb = 900.0
-    vmsize_guard_mb = _32BIT_VMSIZE_GUARD_MB
-    ram_mb = get_device_ram_mb()
-    if ram_mb is not None and ram_mb > 2500:
-        # Scale 32-bit Android guards on 3GB+ RAM devices (e.g. 2912 MB) when user keeps 900 MB default
-        if watermark_mb == 900.0:
-            watermark_mb = 1152.0
-        vmsize_guard_mb = 3400.0
-
-    result = {
-        'is_32bit': is_32bit,
-        'rss_mb': mem.get('rss_mb', 0.0) if mem else None,
-        'vmsize_mb': mem.get('vmsize_mb', 0.0) if mem else None,
-        'watermark_mb': watermark_mb,
-        'vmsize_guard_mb': vmsize_guard_mb,
-        'triggered': False,
-        'recovered': False,
-        'action': 'none',
-    }
-    if not is_32bit or mem is None:
-        return result
-
-    rss_mb = mem.get('rss_mb', 0.0)
-    vmsize_mb = mem.get('vmsize_mb', 0.0)
-    rss_hit = rss_mb >= watermark_mb
-    vmsize_hit = vmsize_mb >= vmsize_guard_mb
-
-    if rss_hit or vmsize_hit:
-        setGlobalProp(_MEMORY_PRESSURE_PROP, 'true')
-        setGlobalProp(_MEMORY_CONCURRENCY_PROP, '1')
-        if multipage_worker is not None and hasattr(multipage_worker, 'set_memory_pressure'):
-            try:
-                multipage_worker.set_memory_pressure(True, max_workers=1)
-            except Exception:
-                pass
-        clean_memory(trim_fn=trim_fn)
-        trimmed = _trim_native_heap(trim_fn=trim_fn)
-        action = 'throttle_gc_trim' if trimmed else 'throttle_gc_only'
-        result['triggered'] = True
-        result['action'] = action
-        log(
-            f"MemoryWatermarkGuard: 32-bit memory pressure ({context}) "
-            f"VmRSS={rss_mb:.1f}MB (watermark={watermark_mb:.0f}MB), "
-            f"VmSize={vmsize_mb:.1f}MB (guard={vmsize_guard_mb:.0f}MB) -> {action}",
-            'warning',
-        )
-        log_metric(
-            'memory_guard',
-            level='warning',
-            context=context,
-            rss_mb=rss_mb,
-            vmsize_mb=vmsize_mb,
-            watermark_mb=watermark_mb,
-            action=action,
-        )
-        return result
-
-    # Hysteresis clear when pressure flag is currently active and both RSS & VmSize drop < 85%
-    if getGlobalProp(_MEMORY_PRESSURE_PROP) == 'true':
-        if rss_mb < (watermark_mb * 0.85) and vmsize_mb < (vmsize_guard_mb * 0.85):
-            clearGlobalProp(_MEMORY_PRESSURE_PROP)
-            clearGlobalProp(_MEMORY_CONCURRENCY_PROP)
-            if multipage_worker is not None and hasattr(multipage_worker, 'set_memory_pressure'):
-                try:
-                    multipage_worker.set_memory_pressure(False, max_workers=None)
-                except Exception:
-                    pass
-            result['recovered'] = True
-            result['action'] = 'hysteresis_cleared'
-            log_metric(
-                'memory_guard',
-                level='info',
-                context=context,
-                rss_mb=rss_mb,
-                vmsize_mb=vmsize_mb,
-                watermark_mb=watermark_mb,
-                action='hysteresis_cleared',
-            )
-    return result
-
-
-def clean_memory(trim_fn=None):
-    """Trigger Python garbage collection, close idle connections, and release heap via malloc_trim/mallopt."""
-    # 1. Clear excessive in-memory artwork cache
-    global _artwork_cache
-    if len(_artwork_cache) > 200:
-        _artwork_cache.clear()
-
-    try:
-        from resources.lib.windows import base_window
-        base_window.clear_artwork_cache()
-    except (ImportError, AttributeError):
-        pass
-
-    # 2. Close thread-local SQLite connections for this thread
-    try:
-        from resources.lib.ui import database
-        database.close_thread_connections()
-    except (ImportError, AttributeError):
-        pass
-
-    # 3. Garbage collection
-    try:
-        import gc
-        gc.collect()
-    except Exception as e:
-        log(f"gc.collect warning: {e}", 'debug')
-
-    # 4. Release freed heap pages to OS (Linux glibc & Android Bionic)
-    _trim_native_heap(trim_fn=trim_fn)
-
 
 def init_session():
     """Refresh session state (HANDLE, _directory_ended, companion settings epochs) on script entry."""
@@ -789,149 +498,6 @@ def init_session():
         HANDLE = int(sys.argv[1])
     except (IndexError, ValueError):
         HANDLE = 0
-
-
-def _load_webpdb():
-    """Import and return web_pdb, adding script.module.web-pdb paths if needed."""
-    try:
-        import web_pdb
-        return web_pdb
-    except ImportError:
-        for rel in (
-            'special://home/addons/script.module.web-pdb/libs',
-            'special://home/addons/script.module.web-pdb/lib',
-        ):
-            try:
-                p = xbmcvfs.translatePath(rel)
-                if p and os.path.isdir(p) and p not in sys.path:
-                    sys.path.append(p)
-            except Exception:
-                pass
-        import web_pdb
-        return web_pdb
-
-
-def get_webpdb_port(port=None) -> int:
-    """Resolve configured Web-PDB port, ensuring port 5555 (ADB) is redirected to 5566."""
-    try:
-        target_port = int(port if port is not None else (getInt('webpdb.port') or 5566))
-    except (TypeError, ValueError):
-        target_port = 5566
-    if target_port <= 0 or target_port == 5555:
-        target_port = 5566
-    return target_port
-
-
-def is_webpdb_port_in_use(port=None) -> bool:
-    """Return True if a local TCP listener (such as an active Web-PDB session) is already bound to port."""
-    import socket
-    target_port = get_webpdb_port(port)
-    try:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        try:
-            sock.settimeout(0.15)
-            return sock.connect_ex(('127.0.0.1', target_port)) == 0
-        finally:
-            sock.close()
-    except Exception:
-        return False
-
-
-def stop_webpdb_trace(port=None) -> bool:
-    """Stop an active Web-PDB debugging server by closing in-process instances and sending 'c' over ws://127.0.0.1:<port>/ws."""
-    import socket
-    target_port = get_webpdb_port(port)
-    stopped = False
-
-    # 1. If WebPdb.active_instance exists in the current interpreter, release it
-    try:
-        if 'web_pdb' in sys.modules:
-            web_pdb = sys.modules['web_pdb']
-            active = getattr(getattr(web_pdb, 'WebPdb', None), 'active_instance', None)
-            if active is not None:
-                try:
-                    active.set_continue()
-                except Exception:
-                    pass
-                try:
-                    if hasattr(active, 'console') and active.console is not None:
-                        active.console.close()
-                except Exception:
-                    pass
-                stopped = True
-    except Exception:
-        pass
-
-    # 2. If port is bound (e.g. in another CPythonInvoker sub-interpreter), send 'c\n' via RFC 6455 WebSocket to /ws
-    if is_webpdb_port_in_use(target_port):
-        try:
-            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            try:
-                sock.settimeout(1.0)
-                sock.connect(('127.0.0.1', target_port))
-                handshake = (
-                    f"GET /ws HTTP/1.1\r\n"
-                    f"Host: 127.0.0.1:{target_port}\r\n"
-                    f"Upgrade: websocket\r\n"
-                    f"Connection: Upgrade\r\n"
-                    f"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
-                    f"Sec-WebSocket-Version: 13\r\n\r\n"
-                ).encode('ascii')
-                sock.sendall(handshake)
-                resp = sock.recv(1024)
-                if b"101" in resp:
-                    # Masked RFC 6455 text frame (opcode 0x81) with payload b"c\n" (len 2, mask 0x12345678)
-                    mask = b"\x12\x34\x56\x78"
-                    payload = b"c\n"
-                    masked_payload = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
-                    frame = b"\x81\x82" + mask + masked_payload
-                    # Follow with masked close frame (opcode 0x88, len 0)
-                    close_frame = b"\x88\x80" + mask
-                    sock.sendall(frame + close_frame)
-                    stopped = True
-                    log(f"Stopped active Web-PDB server on port {target_port}", 'info')
-            finally:
-                sock.close()
-        except Exception as e:
-            log(f"Web-PDB stop probe on port {target_port}: {e}", 'debug')
-
-    return stopped
-
-
-def start_webpdb_trace(port=None) -> bool:
-    """Start an interactive Web-PDB debugging session on the configured port (default 5566)."""
-    target_port = get_webpdb_port(port)
-    if is_webpdb_port_in_use(target_port):
-        log(f"Web-PDB port {target_port} is already active; skipping duplicate set_trace.", 'info')
-        return True
-    try:
-        web_pdb = _load_webpdb()
-        log(f"Starting Web-PDB trace on port {target_port}", 'info')
-        web_pdb.set_trace(port=target_port)
-        return True
-    except Exception as e:
-        log(f"Web-PDB set_trace failed on port {target_port}: {e}", 'warning')
-        return False
-
-
-class _NullContext:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        return False
-
-
-def webpdb_post_mortem_context(port=None):
-    """Return web_pdb.catch_post_mortem(port=...) context manager or a safe no-op context."""
-    target_port = get_webpdb_port(port)
-    try:
-        web_pdb = _load_webpdb()
-        if hasattr(web_pdb, 'catch_post_mortem'):
-            return web_pdb.catch_post_mortem(port=target_port)
-    except Exception as e:
-        log(f"Web-PDB catch_post_mortem unavailable on port {target_port}: {e}", 'debug')
-    return _NullContext()
 
 
 def release_kodi_proxies():
@@ -963,201 +529,11 @@ def cleanup():
     clean_memory()
 
 
-_RE_KODI_TAG = re.compile(r'\[/?(?:COLOR(?:\s+[^\]]+|=.*?)?|B|I|LIGHT|UPPERCASE|LOWERCASE|CAPITALIZE|CR)\]', re.IGNORECASE)
-_RE_CONTROL_CHARS = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]')
-
-
-def sanitize_dialog_text(text, strip_formatting=False) -> str:
-    """Sanitize strings passed to Kodi UI dialogs to prevent formatting spoofing and control char injection."""
-    if text is None:
-        return ''
-    if not isinstance(text, str):
-        text = str(text)
-    # Strip dangerous non-printable control characters and null bytes
-    text = _RE_CONTROL_CHARS.sub('', text)
-    if strip_formatting:
-        text = _RE_KODI_TAG.sub('', text)
-    return text.strip()
-
-
-def closeAllDialogs():
-    execute('Dialog.Close(all,true)')
-
-
-def ok_dialog(title, text):
-    return xbmcgui.Dialog().ok(sanitize_dialog_text(title), sanitize_dialog_text(text))
-
-
-def textviewer_dialog(title, text):
-    xbmcgui.Dialog().textviewer(sanitize_dialog_text(title), sanitize_dialog_text(text))
-
-
-def yesno_dialog(title, text, nolabel=None, yeslabel=None):
-    return xbmcgui.Dialog().yesno(sanitize_dialog_text(title), sanitize_dialog_text(text), nolabel, yeslabel)
-
-
-def yesnocustom_dialog(title, text, customlabel='', nolabel='', yeslabel='', autoclose=0, defaultbutton=0):
-    return xbmcgui.Dialog().yesnocustom(
-        sanitize_dialog_text(title),
-        sanitize_dialog_text(text),
-        sanitize_dialog_text(customlabel),
-        sanitize_dialog_text(nolabel),
-        sanitize_dialog_text(yeslabel),
-        autoclose,
-        defaultbutton
-    )
-
-
-def notify(title, text, icon=OTAKU_LOGO3_PATH, time=5000, sound=False):
-    xbmcgui.Dialog().notification(sanitize_dialog_text(title), sanitize_dialog_text(text), icon, time, sound)
-
-
-def input_dialog(title, input_='', option=0):
-    return xbmcgui.Dialog().input(sanitize_dialog_text(title), input_, option)
-
-
-def multiselect_dialog(title, dialog_list, preselect=None):
-    clean_list = [sanitize_dialog_text(item) if isinstance(item, str) else item for item in dialog_list]
-    return xbmcgui.Dialog().multiselect(sanitize_dialog_text(title), clean_list, preselect=preselect)
-
-
-def select_dialog(title, dialog_list, preselect=0):
-    clean_list = [sanitize_dialog_text(item) if isinstance(item, str) else item for item in dialog_list]
-    return xbmcgui.Dialog().select(sanitize_dialog_text(title), clean_list, preselect=preselect)
-
-
-def numeric_dialog(type_, heading, default_value=''):
-    return xbmcgui.Dialog().numeric(type_, sanitize_dialog_text(heading), default_value)
-
-
-def context_menu(context_list):
-    return xbmcgui.Dialog().contextmenu(context_list)
-
-
-def browse(type_, heading, shares, mask=''):
-    return xbmcgui.Dialog().browse(type_, heading, shares, mask)
-
-
-def jsonrpc(json_data):
-    return json.loads(xbmc.executeJSONRPC(json.dumps(json_data)))
-
-
-def kodi_get_setting(setting_id):
-    """Retrieve a Kodi system/GUI setting value via JSON-RPC."""
-    try:
-        res = jsonrpc({'jsonrpc': '2.0', 'method': 'Settings.GetSettingValue', 'params': {'setting': setting_id}, 'id': 1})
-        val = res.get('result', {}).get('value')
-        return val if val is not None else ''
-    except Exception:
-        return ''
-
-
-# ═══════════════════════════════════════════════════════════════════════════
-#  Kodi 22 Native Power, CEC & Database Helpers
-# ═══════════════════════════════════════════════════════════════════════════
-
-_CEC_INT_POWER_MAP = {
-    0: 'on',
-    1: 'standby',
-    2: 'in_transition_to_on',
-    3: 'in_transition_to_standby',
-}
-_STANDBY_POWER_STATES = frozenset({
-    'standby', 'suspend', 'sleep', 'off', 'dpms', 'in_standby',
-    'in_transition_to_standby', 'transition_to_standby',
-})
-_ACTIVE_POWER_STATES = frozenset({'on', 'active', 'in_transition_to_on', 'transition_to_on'})
-
-
-def _query_kodi22_power_status():
-    """Return ``(status, is_explicit)`` from Kodi 22 ``xbmc.getDevicePowerStatus()``.
-
-    ``is_explicit`` is True only when the Kodi 22 C++ API exists and returned a
-    recognized active or standby state; otherwise False (Kodi 20/21 or unknown).
-    """
-    getter = getattr(xbmc, 'getDevicePowerStatus', None)
-    if callable(getter):
-        try:
-            status = getter()
-            if isinstance(status, int) and not isinstance(status, bool):
-                mapped = _CEC_INT_POWER_MAP.get(status, 'unknown')
-                return mapped, (mapped != 'unknown')
-            if isinstance(status, str):
-                norm = status.strip().lower()
-                if norm.isdigit():
-                    mapped = _CEC_INT_POWER_MAP.get(int(norm), 'unknown')
-                    return mapped, (mapped != 'unknown')
-                if norm and norm != 'unknown':
-                    return norm, (norm in _STANDBY_POWER_STATES or norm in _ACTIVE_POWER_STATES)
-        except Exception:
-            pass
-    return 'unknown', False
-
-
-def get_device_power_status():
-    """Query HDMI/CEC display power state natively via Kodi 22 C++ API (defaults to 'on' when unavailable)."""
-    status, is_explicit = _query_kodi22_power_status()
-    return status if is_explicit else 'on'
-
-
-def is_device_in_standby():
-    """Return True if connected display/AVR is in standby/suspend mode (NF-16).
-
-    Gated by ``general.standby_throttling`` (default True). On Kodi 22, trusts an
-    explicit active ('on') response from ``xbmc.getDevicePowerStatus()`` without
-    falling back to screensaver visibility; falls back to DPMS/screensaver only
-    when power status is unavailable or 'unknown' (e.g., Kodi 20/21).
-    """
-    if not getBool('general.standby_throttling', True):
-        return False
-    status, is_explicit = _query_kodi22_power_status()
-    if status in _STANDBY_POWER_STATES:
-        return True
-    if is_explicit and status in _ACTIVE_POWER_STATES:
-        return False
-    try:
-        return bool(xbmc.getCondVisibility('System.DPMSActive | System.ScreenSaverActive'))
-    except Exception:
-        return False
-
-
-def get_cec_adapter_names():
-    """Enumerate active HDMI-CEC adapters via Kodi 22 C++ API."""
-    getter = getattr(xbmc, 'getCecAdapterNames', None)
-    if callable(getter):
-        try:
-            names = getter()
-            if isinstance(names, (list, tuple)):
-                return [str(n) for n in names if n is not None]
-        except Exception:
-            pass
-    return []
-
-
-def get_database_name(db_type='video'):
-    """Resolve Kodi database filename dynamically via Kodi 22 C++ API or JSON-RPC."""
-    if hasattr(xbmc, 'getDatabaseName'):
-        try:
-            name = xbmc.getDatabaseName(db_type)
-            if isinstance(name, str):
-                return name
-        except Exception:
-            pass
-    try:
-        res = jsonrpc({'jsonrpc': '2.0', 'method': 'Database.GetDatabaseName', 'params': {'type': db_type}, 'id': 1})
-        if name := res.get('result', {}).get('name'):
-            return name
-    except Exception:
-        pass
-    return 'MyVideos149.db' if db_type == 'video' else 'MyMusic84.db'
-
-
 # ═══════════════════════════════════════════════════════════════════════════
 #  Directory Listing - draw_items / bulk_dir_list / xbmc_add_dir
 # ═══════════════════════════════════════════════════════════════════════════
 
 clean_art_dict = _otaku_vfs.clean_art_dict
-
 
 _directory_ended = False
 
@@ -1191,55 +567,6 @@ def clear_settings(silent=False):
 
 def exit_(code):
     sys.exit(code)
-
-
-_NON_MODAL_DIALOG_IDS = frozenset({
-    9999,   # WINDOW_INVALID (no dialog open)
-    10104,  # WINDOW_DIALOG_VOLUME_BAR
-    10107,  # WINDOW_DIALOG_KAI_TOAST (notification toast)
-    10113,  # WINDOW_DIALOG_MUTE_BUG
-    10115,  # WINDOW_DIALOG_SEEK_BAR
-    10138,  # WINDOW_DIALOG_BUSY
-    10151,  # WINDOW_DIALOG_EXT_PROGRESS
-    10160,  # WINDOW_DIALOG_BUSY_NOCANCEL
-})
-
-
-def has_active_modal_dialog():
-    """Return True when a user-interactive modal dialog (e.g. script-skinshortcuts,
-    DialogSelect, AddonSettings, ContextMenu, Custom Skin Dialog) is active."""
-    try:
-        dlg_id = xbmcgui.getCurrentWindowDialogId()
-        if not isinstance(dlg_id, int) or dlg_id < 1000:
-            return False
-        return dlg_id not in _NON_MODAL_DIALOG_IDS
-    except Exception:
-        return False
-
-
-def is_interactive_video_nav():
-    """Return True ONLY when Kodi is actively showing MyVideoNav (10025) with no
-    foreign modal dialog (such as Skin Shortcuts or DialogSelect) open above it."""
-    try:
-        if xbmcgui.getCurrentWindowId() != 10025:
-            return False
-    except Exception:
-        return False
-    return not has_active_modal_dialog()
-
-
-def is_addon_visible():
-    try:
-        if xbmcgui.getCurrentWindowId() == 10025:
-            return True
-    except Exception:
-        pass
-    if xbmc.getInfoLabel('Container.PluginName') == 'plugin.video.otaku.rpdev':
-        return True
-    folder_path = xbmc.getInfoLabel('Container.FolderPath')
-    if folder_path and 'plugin.video.otaku.rpdev' in folder_path:
-        return True
-    return False
 
 
 def abort_requested():

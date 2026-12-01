@@ -23,7 +23,7 @@ This document maps every subsystem of the quad-addon suite (`plugin.video.otaku.
 **Universal Pass Criteria Across Silos:**
 - **Silo 1 (`ruff` + `compileall`):** `0` errors across `E9,F63,F7,F82,F811,F405,F541` on all 4 add-ons + `tests/` + `scripts/`.
 - **Silo 2 (`tests/lint/`):** `47/47` lint tests passing (`28` AST + `9` doc/customization + `5` coverage + `5` suite quality).
-- **Silo 3/5 (`verify_all.py --fail-below 65`):** `0` failures, `0` errors, `0` `resources.*` `DeprecationWarning`/`ResourceWarning`, `100.0%` module coverage (`157/157`), `>= 65.0%` live function coverage (`76.91%` baseline).
+- **Silo 3/5 (`verify_all.py --fail-below 65`):** `0` failures, `0` errors, `0` `resources.*` `DeprecationWarning`/`ResourceWarning`, `100.0%` module coverage (`170/170`), `>= 65.0%` live function coverage (`77.39%` post-Wave-3 across `1,387` pytest main tests).
 - **Silo 4 (`e2e_v630_suite.py`):** `140/140` opaque-box E2E tests passing (`72` `suite_cr` + `24` `suite_sp` + `24` `suite_nf` + `20` `test_v630_wave3_features`).
 - **Silo 6 (`test_kodi_installs.py` / `audit_onn_logs.py`):** Zero fatal `EXCEPTION Thrown`, `SyntaxError`, `ImportError`, `TypeError` (SWIG), or `APP CRASH(NATIVE)` in `kodi.log`; ONN auditing is **strictly read-only HTTP GET** (`--concerns docs/CONCERNS.md --timeout 10.0`).
 
