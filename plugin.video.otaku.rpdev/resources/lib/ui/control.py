@@ -28,8 +28,6 @@ import sys
 import json
 import shutil
 import subprocess
-import threading
-import time
 import re
 
 from urllib import parse
@@ -96,321 +94,6 @@ except (IndexError, ValueError):
         xbmc.log('OTAKU RPDEV (0): No handle found, using default 0', xbmc.LOGDEBUG)
     except Exception:
         pass
-
-class _SettingsProxy:
-    """Session-cached proxy for xbmcaddon.Settings avoiding persistent SWIG wrapper leaks."""
-
-    def __init__(self, addon_id=None):
-        self._addon_id = addon_id
-        self._addon = None
-        self._cached = None
-        self._unavailable_warned = False
-
-    def _get_addon(self):
-        if self._addon is None:
-            try:
-                self._addon = xbmcaddon.Addon(self._addon_id) if self._addon_id else xbmcaddon.Addon()
-            except Exception as e:
-                if self._addon_id and not self._unavailable_warned:
-                    self._unavailable_warned = True
-                    try:
-                        xbmc.log(
-                            f'OTAKU RPDEV (0): Companion add-on {self._addon_id} unavailable ({e}); falling back to defaults',
-                            xbmc.LOGWARNING,
-                        )
-                    except Exception:
-                        pass
-                raise
-        return self._addon
-
-    def _get_settings(self):
-        if self._cached is None:
-            self._cached = self._get_addon().getSettings()
-        return self._cached
-
-    def cleanup(self):
-        self._cached = None
-        self._addon = None
-        self._unavailable_warned = False
-
-    def getBool(self, key, default=False):
-        try:
-            return self._get_settings().getBool(key)
-        except Exception:
-            return default
-
-    def getInt(self, key, default=0):
-        try:
-            return self._get_settings().getInt(key)
-        except Exception:
-            return default
-
-    def getNumber(self, key, default=0.0):
-        try:
-            return self._get_settings().getNumber(key)
-        except Exception:
-            return default
-
-    def getString(self, key, default=''):
-        try:
-            return self._get_settings().getString(key)
-        except Exception:
-            return default
-
-    def getBoolList(self, key, default=None):
-        if default is None:
-            default = []
-        try:
-            return self._get_settings().getBoolList(key)
-        except Exception:
-            return default
-
-    def getIntList(self, key, default=None):
-        if default is None:
-            default = []
-        try:
-            return self._get_settings().getIntList(key)
-        except Exception:
-            return default
-
-    def getStringList(self, key, default=None):
-        if default is None:
-            default = []
-        try:
-            return self._get_settings().getStringList(key)
-        except Exception:
-            return default
-
-    def getNumberList(self, key, default=None):
-        if default is None:
-            default = []
-        try:
-            return self._get_settings().getNumberList(key)
-        except Exception:
-            return default
-
-    def setBool(self, key, value):
-        try:
-            return self._get_settings().setBool(key, bool(value))
-        except Exception:
-            return False
-
-    def setInt(self, key, value):
-        try:
-            return self._get_settings().setInt(key, int(value))
-        except Exception:
-            return False
-
-    def setNumber(self, key, value):
-        try:
-            return self._get_settings().setNumber(key, float(value))
-        except Exception:
-            return False
-
-    def setString(self, key, value):
-        try:
-            return self._get_settings().setString(key, str(value))
-        except Exception:
-            return False
-
-    def setStringList(self, key, value):
-        try:
-            return self._get_settings().setStringList(key, value)
-        except Exception:
-            return False
-
-    def setBoolList(self, key, value):
-        try:
-            return self._get_settings().setBoolList(key, value)
-        except Exception:
-            return False
-
-    def setIntList(self, key, value):
-        try:
-            return self._get_settings().setIntList(key, value)
-        except Exception:
-            return False
-
-    def setNumberList(self, key, value):
-        try:
-            return self._get_settings().setNumberList(key, value)
-        except Exception:
-            return False
-
-
-class _AddonProxy:
-    """Lightweight session-cached proxy for xbmcaddon.Addon avoiding persistent SWIG wrapper leaks."""
-
-    def __init__(self, addon_id=None):
-        self._addon_id = addon_id
-        self._cached = None
-
-    def _get_addon(self):
-        if self._cached is None:
-            if self._addon_id:
-                self._cached = xbmcaddon.Addon(self._addon_id)
-            else:
-                self._cached = xbmcaddon.Addon()
-        return self._cached
-
-    def cleanup(self):
-        self._cached = None
-
-    def getAddonInfo(self, info_id):
-        return self._get_addon().getAddonInfo(info_id)
-
-    def getLocalizedString(self, string_id):
-        return self._get_addon().getLocalizedString(string_id)
-
-    def getSetting(self, setting_id):
-        return self._get_addon().getSetting(setting_id)
-
-    def setSetting(self, setting_id, value):
-        return self._get_addon().setSetting(str(setting_id or ''), str(value if value is not None else ''))
-
-    def getSettings(self):
-        return _SettingsProxy(self._addon_id)
-
-    def openSettings(self):
-        return self._get_addon().openSettings()
-
-
-class _WindowProxy:
-    """Lightweight session-cached proxy for xbmcgui.Window avoiding persistent SWIG wrapper leaks."""
-
-    def __init__(self, window_id=10000):
-        self._window_id = window_id
-        self._cached = None
-
-    def _get_win(self):
-        if self._cached is None:
-            self._cached = xbmcgui.Window(self._window_id)
-        return self._cached
-
-    def cleanup(self):
-        self._cached = None
-
-    def getProperty(self, key):
-        return self._get_win().getProperty(key)
-
-    def setProperty(self, key, value):
-        val_str = str(value if value is not None else '')
-        if len(val_str.encode('utf-8')) > 65536:
-            try:
-                log(f"Window property '{key}' exceeds 64KB ceiling ({len(val_str.encode('utf-8'))} bytes), rejecting write", 'warning')
-            except Exception:
-                pass
-            return
-        self._get_win().setProperty(key, val_str)
-
-    def clearProperty(self, key):
-        self._get_win().clearProperty(key)
-
-    def clearProperties(self):
-        self._get_win().clearProperties()
-
-
-class _PlayListProxy:
-    """Lightweight session-cached proxy for xbmc.PlayList avoiding persistent SWIG wrapper leaks."""
-
-    def __init__(self, playlist_type=xbmc.PLAYLIST_VIDEO):
-        self._type = playlist_type
-        self._cached = None
-
-    def _get_pl(self):
-        if self._cached is None:
-            self._cached = xbmc.PlayList(self._type)
-        return self._cached
-
-    def cleanup(self):
-        self._cached = None
-
-    def clear(self):
-        self._get_pl().clear()
-
-    def add(self, url, listitem=None, index=-1):
-        pl = self._get_pl()
-        if listitem is not None:
-            pl.add(url=url, listitem=listitem, index=index)
-        else:
-            pl.add(url=url, index=index)
-
-    def size(self):
-        return self._get_pl().size()
-
-    def getposition(self):
-        return self._get_pl().getposition()
-
-    def __getitem__(self, index):
-        return self._get_pl()[index]
-
-    def __len__(self):
-        return self._get_pl().size()
-
-
-class _ProgressDialogProxy:
-    """Lightweight on-demand proxy for xbmcgui.DialogProgress avoiding persistent SWIG wrapper leaks."""
-
-    def __init__(self):
-        self._dialog = None
-
-    def _ensure_dialog(self):
-        if self._dialog is None:
-            self._dialog = xbmcgui.DialogProgress()
-        return self._dialog
-
-    def create(self, heading, *args):
-        self._ensure_dialog()
-        try:
-            return self._dialog.create(heading, *args)
-        except TypeError:
-            msg = "\n".join(str(a) for a in args if a)
-            return self._dialog.create(heading, msg)
-
-    def update(self, percent, *args):
-        if self._dialog is not None:
-            try:
-                return self._dialog.update(percent, *args)
-            except TypeError:
-                msg = "\n".join(str(a) for a in args if a)
-                return self._dialog.update(percent, msg)
-
-    def iscanceled(self):
-        if self._dialog is not None:
-            return self._dialog.iscanceled()
-        return False
-
-    def close(self):
-        if self._dialog is not None:
-            try:
-                self._dialog.close()
-            except Exception:
-                pass
-            self._dialog = None
-
-    def cleanup(self):
-        self.close()
-
-
-class _MonitorProxy:
-    """Lightweight session-cached proxy for xbmc.Monitor avoiding repeated SWIG instantiation."""
-
-    def __init__(self):
-        self._cached = None
-
-    def _get_monitor(self):
-        if self._cached is None:
-            self._cached = xbmc.Monitor()
-        return self._cached
-
-    def abortRequested(self):
-        return self._get_monitor().abortRequested()
-
-    def waitForAbort(self, timeout=1.0):
-        return self._get_monitor().waitForAbort(timeout)
-
-    def cleanup(self):
-        self._cached = None
 
 
 try:
@@ -496,77 +179,30 @@ def _ensure_otaku_service_on_path():
 
 
 _ensure_otaku_service_on_path()
-from otaku_service import metrics as _otaku_metrics, safe_json as _otaku_safe_json  # noqa: E402
+from otaku_service import (  # noqa: E402
+    metrics as _otaku_metrics,
+    safe_json as _otaku_safe_json,
+    settings_proxy as _otaku_settings,
+    sync as _otaku_sync,
+    vfs as _otaku_vfs,
+)
 
-SERVICE_SETTING_IDS = frozenset({
-    # Category 1: Cache & Database
-    'general.kodi.cache',
-    'cache.scrapers.ttl',
-    'cache.torrents.ttl',
-    'cache.metadata.ttl',
-    'cache.calendar.ttl',
-    'db.sqlite.cache_size_mb',
-    'db.sqlite.mmap_size_mb',
-    'db.sqlite.synchronous',
-    'db.sqlite.temp_store_ram',
-    # Category 2: Service, Storage & Maintenance
-    'general.memory_watermark_mb',
-    'general.standby_throttling',
-    'download.location',
-    'dub.etag',
-    'mappings.etag',
-    'mappings.last_modified',
-    'update.time.1',
-    'update.time.7',
-    'update.time.30',
-    'clean.memory',
-    'service.migrated_from_plugin_v1',
-    # Category 3: Solvers, Network & Debug
-    'fs_enable',
-    'fs_url',
-    'fs_timeout',
-    'ms_enable',
-    'ms_url',
-    'ipv6.status',
-    'http2.status',
-    'webpdb.enabled',
-    'webpdb.port',
-    'webpdb.mode',
-})
+_SettingsProxy = _otaku_settings._SettingsProxy
+_AddonProxy = _otaku_settings._AddonProxy
+_WindowProxy = _otaku_settings._WindowProxy
+_PlayListProxy = _otaku_settings._PlayListProxy
+_ProgressDialogProxy = _otaku_settings._ProgressDialogProxy
+_MonitorProxy = _otaku_settings._MonitorProxy
 
-SUBTITLE_SETTING_IDS = frozenset({
-    # Category 1: SubtitleService
-    'subtitles.enabled',
-    'subtitles.auto_search',
-    'subtitles.auto_download',
-    'subtitles.prefer_sdh',
-    'subtitles.prefer_forced',
-    'subtitles.strip_sdh_tags',
-    'subtitles.auto_calibrate_chapters',
-    'subtitles.use_chardet',
-    'subtitles.timeout',
-    'subtitles.results_limit',
-    'subtitles.migrated_from_plugin_v1',
-    # Category 2: SubtitleProviders
-    'subtitles.provider.opensubtitles',
-    'subtitles.opensubtitles.username',
-    'subtitles.opensubtitles.password',
-    'subtitles.provider.subdl',
-    'subtitles.subdl.apikey',
-    'subtitles.provider.subsource',
-    'subtitles.subsource.apikey',
-    'subtitles.provider.podnadpisi',
-    'subtitles.provider.bsplayer',
-    'subtitles.provider.addic7ed',
-    'subtitles.provider.jimaku',
-    'subtitles.jimaku.apikey',
-    'subtitles.provider.animetosho',
-})
+SERVICE_NATIVE_SETTING_IDS = _otaku_settings.SERVICE_NATIVE_SETTING_IDS
+SUBTITLE_NATIVE_SETTING_IDS = _otaku_settings.SUBTITLE_NATIVE_SETTING_IDS
+SERVICE_SETTING_IDS = _otaku_settings.SERVICE_SETTING_IDS
+SUBTITLE_SETTING_IDS = _otaku_settings.SUBTITLE_SETTING_IDS
 
-_UNSET_STAT = object()
-_SERVICE_SETTINGS_EPOCH_PROP = 'otaku.service_settings_epoch'
+_UNSET_STAT = _otaku_settings._UNSET_STAT
+_SERVICE_SETTINGS_EPOCH_PROP = _otaku_settings._SERVICE_SETTINGS_EPOCH_PROP
 _last_service_settings_epoch = ''
-_SUBTITLE_SETTINGS_EPOCH_PROP = 'otaku.subtitle_settings_epoch'
+_SUBTITLE_SETTINGS_EPOCH_PROP = _otaku_settings._SUBTITLE_SETTINGS_EPOCH_PROP
 _last_subtitle_settings_epoch = ''
 _last_subtitle_settings_stat = _UNSET_STAT
 _last_subtitle_stat_check_ts = 0.0
@@ -774,505 +410,41 @@ def refresh():
 #  Settings - Cached Getters & Setters
 # ═══════════════════════════════════════════════════════════════════════════
 
-def _settings_target(key):
-    """Return (settings_proxy, addon_id) for key, routing SERVICE_SETTING_IDS and SUBTITLE_SETTING_IDS."""
-    if key in SERVICE_SETTING_IDS:
-        return service_settings, SERVICE_ADDON_ID
-    if key in SUBTITLE_SETTING_IDS:
-        return subtitle_settings, SUBTITLE_ADDON_ID
-    return settings, ADDON_ID
+_settings_router = _otaku_settings.SettingsRouter(state_host=sys.modules[__name__])
 
+_settings_target = _settings_router._settings_target
+bump_service_settings_epoch = _settings_router.bump_service_settings_epoch
+_sync_service_settings_epoch = _settings_router._sync_service_settings_epoch
+_stat_subtitle_settings_file = _settings_router._stat_subtitle_settings_file
+_evict_subtitle_settings_cache = _settings_router._evict_subtitle_settings_cache
+bump_subtitle_settings_epoch = _settings_router.bump_subtitle_settings_epoch
+_sync_subtitle_settings_epoch = _settings_router._sync_subtitle_settings_epoch
+_sync_companion_epoch_for_key = _settings_router._sync_companion_epoch_for_key
+_bump_companion_epoch_for_addon = _settings_router._bump_companion_epoch_for_addon
 
-def bump_service_settings_epoch():
-    """Increment shared Window(10000) epoch so plugin & service immediately observe cross-addon writes."""
-    global _last_service_settings_epoch
-    try:
-        cur = homeWindow.getProperty(_SERVICE_SETTINGS_EPOCH_PROP) or '0'
-        next_epoch = str(int(cur) + 1)
-    except (ValueError, TypeError):
-        next_epoch = '1'
-    _last_service_settings_epoch = next_epoch
-    try:
-        homeWindow.setProperty(_SERVICE_SETTINGS_EPOCH_PROP, next_epoch)
-    except Exception:
-        pass
-    return next_epoch
-
-
-def _sync_service_settings_epoch():
-    """Evict cached SERVICE_SETTING_IDS entries if another invoker/addon bumped otaku.service_settings_epoch."""
-    global _last_service_settings_epoch
-    try:
-        cur = homeWindow.getProperty(_SERVICE_SETTINGS_EPOCH_PROP) or ''
-    except Exception:
-        cur = ''
-    if cur and cur != _last_service_settings_epoch:
-        _last_service_settings_epoch = cur
-        for sid in SERVICE_SETTING_IDS:
-            for prefix in ('s_', 'gs_', 'b_', 'i_', 'n_', 'sl_', 'bl_', 'il_', 'nl_'):
-                _settings_cache.pop(f'{prefix}{sid}', None)
-        service_settings.cleanup()
-
-
-def _stat_subtitle_settings_file():
-    """Return (st_mtime_ns, st_size) for service.subtitles.otaku.rpdev/settings.xml, or None."""
-    try:
-        sub_profile = xbmcvfs.translatePath(f'special://profile/addon_data/{SUBTITLE_ADDON_ID}/')
-        if not sub_profile:
-            return None
-        st = os.stat(os.path.join(sub_profile, 'settings.xml'))
-        return (st.st_mtime_ns, st.st_size)
-    except (OSError, Exception):
-        return None
-
-
-def _evict_subtitle_settings_cache():
-    for sid in SUBTITLE_SETTING_IDS:
-        for prefix in ('s_', 'gs_', 'b_', 'i_', 'n_', 'sl_', 'bl_', 'il_', 'nl_'):
-            _settings_cache.pop(f'{prefix}{sid}', None)
-    subtitle_settings.cleanup()
-
-
-def bump_subtitle_settings_epoch():
-    """Increment shared Window(10000) epoch so plugin, daemon & subtitle service observe writes immediately."""
-    global _last_subtitle_settings_epoch, _last_subtitle_settings_stat
-    try:
-        cur = homeWindow.getProperty(_SUBTITLE_SETTINGS_EPOCH_PROP) or '0'
-        next_epoch = str(int(cur) + 1)
-    except (ValueError, TypeError):
-        next_epoch = '1'
-    _last_subtitle_settings_epoch = next_epoch
-    _last_subtitle_settings_stat = _stat_subtitle_settings_file()
-    try:
-        homeWindow.setProperty(_SUBTITLE_SETTINGS_EPOCH_PROP, next_epoch)
-    except Exception:
-        pass
-    return next_epoch
-
-
-def _sync_subtitle_settings_epoch(force_stat=False):
-    """Evict cached SUBTITLE_SETTING_IDS if epoch changed or subtitle settings.xml mtime/size changed."""
-    global _last_subtitle_settings_epoch, _last_subtitle_settings_stat, _last_subtitle_stat_check_ts
-    evicted = False
-    try:
-        cur = homeWindow.getProperty(_SUBTITLE_SETTINGS_EPOCH_PROP) or ''
-    except Exception:
-        cur = ''
-    if cur and cur != _last_subtitle_settings_epoch:
-        _last_subtitle_settings_epoch = cur
-        _evict_subtitle_settings_cache()
-        evicted = True
-
-    now = time.monotonic()
-    if force_stat or (now - _last_subtitle_stat_check_ts) >= 0.5:
-        _last_subtitle_stat_check_ts = now
-        cur_stat = _stat_subtitle_settings_file()
-        if _last_subtitle_settings_stat is _UNSET_STAT:
-            _last_subtitle_settings_stat = cur_stat
-        elif cur_stat != _last_subtitle_settings_stat:
-            _last_subtitle_settings_stat = cur_stat
-            if not evicted:
-                _evict_subtitle_settings_cache()
-
-
-def _sync_companion_epoch_for_key(key):
-    if key in SERVICE_SETTING_IDS:
-        _sync_service_settings_epoch()
-    elif key in SUBTITLE_SETTING_IDS:
-        _sync_subtitle_settings_epoch()
-
-
-def _bump_companion_epoch_for_addon(aid):
-    if aid == SERVICE_ADDON_ID:
-        bump_service_settings_epoch()
-    elif aid == SUBTITLE_ADDON_ID:
-        bump_subtitle_settings_epoch()
-
-
-def getSetting(key):
-    """Get setting as string - checks in-memory cache, then Kodi API, then window property fallback"""
-    _sync_companion_epoch_for_key(key)
-    ck = f's_{key}'
-    if ck in _settings_cache:
-        return _settings_cache[ck]
-    proxy, aid = _settings_target(key)
-    try:
-        val = proxy.getString(key)
-        _settings_cache[ck] = val
-        return val
-    except Exception:
-        pass
-    cache = homeWindow.getProperty(f'{aid}_{key}')
-    if cache:
-        _settings_cache[ck] = cache
-        return cache
-    _settings_cache[ck] = ''
-    return ''
-
-
+getSetting = _settings_router.getSetting
 getString = getSetting
+getBool = _settings_router.getBool
+getInt = _settings_router.getInt
+getStr = _settings_router.getStr
+getNumber = _settings_router.getNumber
+getStringList = _settings_router.getStringList
+getBoolList = _settings_router.getBoolList
+getIntList = _settings_router.getIntList
+getNumberList = _settings_router.getNumberList
 
-
-def getBool(key, default=False):
-    """Get setting as boolean - checks in-memory cache, then Kodi API, then window property fallback"""
-    _sync_companion_epoch_for_key(key)
-    ck = f'b_{key}'
-    if ck in _settings_cache:
-        return _settings_cache[ck]
-    proxy, aid = _settings_target(key)
-    try:
-        val = proxy.getBool(key, default)
-        _settings_cache[ck] = val
-        return val
-    except Exception:
-        pass
-    cache = homeWindow.getProperty(f'{aid}_{key}')
-    if cache:
-        val = (cache == 'true')
-        _settings_cache[ck] = val
-        return val
-    _settings_cache[ck] = default
-    return default
-
-
-def getInt(key, default=0):
-    """Get setting as integer - checks in-memory cache, then Kodi API, then window property fallback"""
-    _sync_companion_epoch_for_key(key)
-    ck = f'i_{key}'
-    if ck in _settings_cache:
-        return _settings_cache[ck]
-    proxy, aid = _settings_target(key)
-    try:
-        val = proxy.getInt(key, default)
-        _settings_cache[ck] = val
-        return val
-    except Exception:
-        pass
-    cache = homeWindow.getProperty(f'{aid}_{key}')
-    if cache:
-        try:
-            val = int(cache)
-            _settings_cache[ck] = val
-            return val
-        except ValueError:
-            pass
-    _settings_cache[ck] = default
-    return default
-
-
-def getStr(key):
-    """Get setting as string - checks in-memory cache, then window property, then Kodi API"""
-    return getSetting(key)
-
-
-def getNumber(key, default=0.0):
-    """Get setting as float/number - checks in-memory cache, then Kodi API, then window property fallback"""
-    _sync_companion_epoch_for_key(key)
-    ck = f'n_{key}'
-    if ck in _settings_cache:
-        return _settings_cache[ck]
-    proxy, aid = _settings_target(key)
-    try:
-        val = proxy.getNumber(key, default)
-        _settings_cache[ck] = val
-        return val
-    except Exception:
-        pass
-    cache = homeWindow.getProperty(f'{aid}_{key}')
-    if cache:
-        try:
-            val = float(cache)
-            _settings_cache[ck] = val
-            return val
-        except ValueError:
-            pass
-    _settings_cache[ck] = default
-    return default
-
-
-def getStringList(settingid):
-    """Get setting as list of strings - checks in-memory cache, then Kodi API, then window property fallback"""
-    _sync_companion_epoch_for_key(settingid)
-    ck = f'sl_{settingid}'
-    if ck in _settings_cache:
-        return _settings_cache[ck]
-    proxy, aid = _settings_target(settingid)
-    try:
-        val = proxy.getStringList(settingid)
-        _settings_cache[ck] = val
-        return val
-    except Exception:
-        pass
-    cache = homeWindow.getProperty(f'{aid}_{settingid}')
-    if cache:
-        try:
-            val = json.loads(cache)
-            _settings_cache[ck] = val
-            return val
-        except (ValueError, TypeError):
-            pass
-    _settings_cache[ck] = []
-    return []
-
-
-def getBoolList(settingid):
-    """Get setting as list of booleans - checks in-memory cache, then Kodi API, then window property fallback"""
-    _sync_companion_epoch_for_key(settingid)
-    ck = f'bl_{settingid}'
-    if ck in _settings_cache:
-        return _settings_cache[ck]
-    proxy, aid = _settings_target(settingid)
-    try:
-        val = proxy.getBoolList(settingid)
-        _settings_cache[ck] = val
-        return val
-    except Exception:
-        pass
-    cache = homeWindow.getProperty(f'{aid}_{settingid}')
-    if cache:
-        try:
-            val = json.loads(cache)
-            _settings_cache[ck] = val
-            return val
-        except (ValueError, TypeError):
-            pass
-    _settings_cache[ck] = []
-    return []
-
-
-def getIntList(settingid):
-    """Get setting as list of integers - checks in-memory cache, then Kodi API, then window property fallback"""
-    _sync_companion_epoch_for_key(settingid)
-    ck = f'il_{settingid}'
-    if ck in _settings_cache:
-        return _settings_cache[ck]
-    proxy, aid = _settings_target(settingid)
-    try:
-        val = proxy.getIntList(settingid)
-        _settings_cache[ck] = val
-        return val
-    except Exception:
-        pass
-    cache = homeWindow.getProperty(f'{aid}_{settingid}')
-    if cache:
-        try:
-            val = json.loads(cache)
-            _settings_cache[ck] = val
-            return val
-        except (ValueError, TypeError):
-            pass
-    _settings_cache[ck] = []
-    return []
-
-
-def getNumberList(settingid):
-    """Get setting as list of numbers - checks in-memory cache, then Kodi API, then window property fallback"""
-    _sync_companion_epoch_for_key(settingid)
-    ck = f'nl_{settingid}'
-    if ck in _settings_cache:
-        return _settings_cache[ck]
-    proxy, aid = _settings_target(settingid)
-    try:
-        val = proxy.getNumberList(settingid)
-        _settings_cache[ck] = val
-        return val
-    except Exception:
-        pass
-    cache = homeWindow.getProperty(f'{aid}_{settingid}')
-    if cache:
-        try:
-            val = json.loads(cache)
-            _settings_cache[ck] = val
-            return val
-        except (ValueError, TypeError):
-            pass
-    _settings_cache[ck] = []
-    return []
-
-
-def _evict_setting(settingid):
-    """Evict all cached variants of a setting key."""
-    for prefix in ('s_', 'gs_', 'b_', 'i_', 'n_', 'sl_', 'bl_', 'il_', 'nl_'):
-        _settings_cache.pop(f'{prefix}{settingid}', None)
-    _, aid = _settings_target(settingid)
-    homeWindow.clearProperty(f'{aid}_{settingid}')
-
-
-def setSetting(settingid, value):
-    """Set setting as string - kept for backward compatibility"""
-    val_str = str(value if value is not None else '')
-    sid_str = str(settingid or '')
-    proxy, aid = _settings_target(sid_str)
-    try:
-        proxy.setString(sid_str, val_str)
-    except Exception:
-        pass
-    _evict_setting(sid_str)
-    _settings_cache[f's_{sid_str}'] = val_str
-    homeWindow.setProperty(f'{aid}_{sid_str}', val_str)
-    _bump_companion_epoch_for_addon(aid)
-
-
-def setBool(settingid, value):
-    """Set setting as boolean"""
-    sid_str = str(settingid or '')
-    val_bool = bool(value)
-    proxy, aid = _settings_target(sid_str)
-    try:
-        proxy.setBool(sid_str, val_bool)
-    except Exception:
-        pass
-    _evict_setting(sid_str)
-    _settings_cache[f'b_{sid_str}'] = val_bool
-    homeWindow.setProperty(f'{aid}_{sid_str}', 'true' if val_bool else 'false')
-    _bump_companion_epoch_for_addon(aid)
-
-
-def setInt(settingid, value):
-    """Set setting as integer"""
-    sid_str = str(settingid or '')
-    try:
-        val_int = int(value)
-    except (ValueError, TypeError):
-        val_int = 0
-    proxy, aid = _settings_target(sid_str)
-    try:
-        proxy.setInt(sid_str, val_int)
-    except Exception:
-        pass
-    _evict_setting(sid_str)
-    _settings_cache[f'i_{sid_str}'] = val_int
-    homeWindow.setProperty(f'{aid}_{sid_str}', str(val_int))
-    _bump_companion_epoch_for_addon(aid)
-
-
-def setStr(settingid, value):
-    """Set setting as string"""
-    sid_str = str(settingid or '')
-    val_str = str(value if value is not None else '')
-    proxy, aid = _settings_target(sid_str)
-    try:
-        proxy.setString(sid_str, val_str)
-    except Exception:
-        pass
-    _evict_setting(sid_str)
-    _settings_cache[f's_{sid_str}'] = val_str
-    homeWindow.setProperty(f'{aid}_{sid_str}', val_str)
-    _bump_companion_epoch_for_addon(aid)
-
-
+_evict_setting = _settings_router._evict_setting
+setSetting = _settings_router.setSetting
+setBool = _settings_router.setBool
+setInt = _settings_router.setInt
+setStr = _settings_router.setStr
 setString = setSetting
-
-
-def setNumber(settingid, value):
-    """Set setting as float/number"""
-    sid_str = str(settingid or '')
-    try:
-        val_num = float(value)
-    except (ValueError, TypeError):
-        val_num = 0.0
-    proxy, aid = _settings_target(sid_str)
-    try:
-        proxy.setNumber(sid_str, val_num)
-    except Exception:
-        pass
-    _evict_setting(sid_str)
-    _settings_cache[f'n_{sid_str}'] = val_num
-    homeWindow.setProperty(f'{aid}_{sid_str}', str(val_num))
-    _bump_companion_epoch_for_addon(aid)
-
-
-def setStringList(settingid, value):
-    """Set setting as list of strings"""
-    sid_str = str(settingid or '')
-    val_list = [str(x) for x in value] if isinstance(value, (list, tuple)) else []
-    proxy, aid = _settings_target(sid_str)
-    try:
-        proxy.setStringList(sid_str, val_list)
-    except Exception:
-        pass
-    _evict_setting(sid_str)
-    _settings_cache[f'sl_{sid_str}'] = val_list
-    try:
-        homeWindow.setProperty(f'{aid}_{sid_str}', json.dumps(val_list))
-    except Exception:
-        pass
-    _bump_companion_epoch_for_addon(aid)
-
-
-def setBoolList(settingid, value):
-    """Set setting as list of booleans"""
-    sid_str = str(settingid or '')
-    val_list = [bool(x) for x in value] if isinstance(value, (list, tuple)) else []
-    proxy, aid = _settings_target(sid_str)
-    try:
-        proxy.setBoolList(sid_str, val_list)
-    except Exception:
-        pass
-    _evict_setting(sid_str)
-    _settings_cache[f'bl_{sid_str}'] = val_list
-    try:
-        homeWindow.setProperty(f'{aid}_{sid_str}', json.dumps(val_list))
-    except Exception:
-        pass
-    _bump_companion_epoch_for_addon(aid)
-
-
-def setIntList(settingid, value):
-    """Set setting as list of integers"""
-    sid_str = str(settingid or '')
-    val_list = []
-    if isinstance(value, (list, tuple)):
-        for x in value:
-            try:
-                val_list.append(int(x))
-            except (ValueError, TypeError):
-                val_list.append(0)
-    proxy, aid = _settings_target(sid_str)
-    try:
-        proxy.setIntList(sid_str, val_list)
-    except Exception:
-        pass
-    _evict_setting(sid_str)
-    _settings_cache[f'il_{sid_str}'] = val_list
-    try:
-        homeWindow.setProperty(f'{aid}_{sid_str}', json.dumps(val_list))
-    except Exception:
-        pass
-    _bump_companion_epoch_for_addon(aid)
-
-
-def setNumberList(settingid, value):
-    """Set setting as list of numbers"""
-    sid_str = str(settingid or '')
-    val_list = []
-    if isinstance(value, (list, tuple)):
-        for x in value:
-            try:
-                val_list.append(float(x))
-            except (ValueError, TypeError):
-                val_list.append(0.0)
-    proxy, aid = _settings_target(sid_str)
-    try:
-        proxy.setNumberList(sid_str, val_list)
-    except Exception:
-        pass
-    _evict_setting(sid_str)
-    _settings_cache[f'nl_{sid_str}'] = val_list
-    try:
-        homeWindow.setProperty(f'{aid}_{sid_str}', json.dumps(val_list))
-    except Exception:
-        pass
-    _bump_companion_epoch_for_addon(aid)
-
-
-def clearSettingsCache():
-    """Clear the in-memory settings cache (call after settings change)."""
-    _settings_cache.clear()
-    _artwork_cache.clear()
-    settings.cleanup()
-    service_settings.cleanup()
-    subtitle_settings.cleanup()
+setNumber = _settings_router.setNumber
+setStringList = _settings_router.setStringList
+setBoolList = _settings_router.setBoolList
+setIntList = _settings_router.setIntList
+setNumberList = _settings_router.setNumberList
+clearSettingsCache = _settings_router.clearSettingsCache
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -1764,11 +936,11 @@ def webpdb_post_mortem_context(port=None):
 
 def release_kodi_proxies():
     """Release cached Kodi SWIG proxy handles (Window, Addon, Settings, PlayList, Monitor)."""
-    for proxy in (progressDialog, homeWindow, playerWindow, playList, ADDON, CONTEXT_ADDON, SERVICE_ADDON, SUBTITLE_ADDON, settings, service_settings, subtitle_settings, monitor):
-        try:
-            proxy.cleanup()
-        except Exception:
-            pass
+    _otaku_settings.release_proxies((
+        progressDialog, homeWindow, playerWindow, playList,
+        ADDON, CONTEXT_ADDON, SERVICE_ADDON, SUBTITLE_ADDON,
+        settings, service_settings, subtitle_settings, monitor,
+    ))
 
 
 def cleanup():
@@ -1984,30 +1156,7 @@ def get_database_name(db_type='video'):
 #  Directory Listing - draw_items / bulk_dir_list / xbmc_add_dir
 # ═══════════════════════════════════════════════════════════════════════════
 
-def clean_art_dict(art):
-    """
-    Sanitize an artwork dictionary to guarantee string keys and string values
-    required by Kodi's C++ SWIG contracts (ListItem.setArt).
-    Unwraps single-item lists/tuples to their first string element and drops non-strings.
-    """
-    if not isinstance(art, dict):
-        return {}
-    clean = {}
-    for k, v in art.items():
-        if not k or v is None:
-            continue
-        key_str = str(k)
-        if isinstance(v, str):
-            v_stripped = v.strip()
-            if v_stripped:
-                clean[key_str] = v_stripped
-        elif isinstance(v, (list, tuple)) and v:
-            first = v[0]
-            if isinstance(first, str):
-                first_stripped = first.strip()
-                if first_stripped:
-                    clean[key_str] = first_stripped
-    return clean
+clean_art_dict = _otaku_vfs.clean_art_dict
 
 
 _directory_ended = False
@@ -2143,101 +1292,9 @@ def safe_next(iterable, default=None):
         return default
 
 
-def atomic_write_json(file_path: str, data: any, indent: int = 2) -> bool:
-    """Atomically write JSON data to file_path via temporary swap."""
-    parent_dir = os.path.dirname(os.path.abspath(file_path))
-    if not os.path.exists(parent_dir):
-        os.makedirs(parent_dir, exist_ok=True)
-    tmp_path = f"{file_path}.{os.getpid()}.{threading.get_ident()}.tmp"
-    try:
-        with open(tmp_path, 'w', encoding='utf-8') as f:
-            json.dump(data, f, ensure_ascii=False, indent=indent)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp_path, file_path)
-        return True
-    except Exception as e:
-        if os.path.exists(tmp_path):
-            try:
-                os.remove(tmp_path)
-            except OSError as rm_err:
-                log(f"Failed to remove tmp file {tmp_path}: {rm_err}", 'debug')
-        log(f"atomic_write_json failed for {file_path}: {e}", 'error')
-        return False
-
-
-def atomic_write_text(file_path: str, content: str, encoding: str = 'utf-8', vfs_path=None) -> bool:
-    """Atomically write text content to file_path via temporary swap and Kodi VFS registration."""
-    parent_dir = os.path.dirname(os.path.abspath(file_path))
-    if not os.path.exists(parent_dir):
-        os.makedirs(parent_dir, exist_ok=True)
-    suffix = f".{os.getpid()}.{threading.get_ident()}.tmp"
-    tmp_path = f"{file_path}{suffix}"
-    try:
-        with open(tmp_path, 'w', encoding=encoding) as f:
-            f.write(content)
-            f.flush()
-            os.fsync(f.fileno())
-        renamed_via_vfs = False
-        try:
-            # Prefer xbmcvfs.rename() so Kodi C++ CFile::Rename() calls
-            # g_directoryCache.ClearFile(tmp) + g_directoryCache.AddFile(dest).
-            # When targeting special://temp/ (explicitly or by translated path),
-            # rename via the special:// URI so COverrideFile::Rename() updates
-            # BOTH the special:// and translated OS g_directoryCache keys.
-            effective_vfs_path = vfs_path
-            if not effective_vfs_path and hasattr(xbmcvfs, 'translatePath'):
-                try:
-                    temp_root = xbmcvfs.translatePath('special://temp/')
-                    if temp_root and os.path.normpath(parent_dir) == os.path.normpath(temp_root):
-                        effective_vfs_path = f"special://temp/{os.path.basename(file_path)}"
-                except Exception:
-                    pass
-            if hasattr(xbmcvfs, 'rename'):
-                if effective_vfs_path:
-                    vfs_tmp = f"{effective_vfs_path}{suffix}"
-                    if xbmcvfs.rename(vfs_tmp, effective_vfs_path):
-                        if os.path.exists(file_path) and not os.path.exists(tmp_path):
-                            renamed_via_vfs = True
-                if not renamed_via_vfs and xbmcvfs.rename(tmp_path, file_path):
-                    if os.path.exists(file_path) and not os.path.exists(tmp_path):
-                        renamed_via_vfs = True
-        except Exception:
-            renamed_via_vfs = False
-        if not renamed_via_vfs:
-            os.replace(tmp_path, file_path)
-        return True
-    except Exception as e:
-        if os.path.exists(tmp_path):
-            try:
-                os.remove(tmp_path)
-            except OSError as rm_err:
-                log(f"Failed to remove tmp file {tmp_path}: {rm_err}", 'debug')
-        log(f"atomic_write_text failed for {file_path}: {e}", 'error')
-        return False
-
-
-def atomic_write_bytes(file_path: str, content: bytes) -> bool:
-    """Atomically write binary content to file_path via temporary swap."""
-    parent_dir = os.path.dirname(os.path.abspath(file_path))
-    if not os.path.exists(parent_dir):
-        os.makedirs(parent_dir, exist_ok=True)
-    tmp_path = f"{file_path}.{os.getpid()}.{threading.get_ident()}.tmp"
-    try:
-        with open(tmp_path, 'wb') as f:
-            f.write(content)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp_path, file_path)
-        return True
-    except Exception as e:
-        if os.path.exists(tmp_path):
-            try:
-                os.remove(tmp_path)
-            except OSError as rm_err:
-                log(f"Failed to remove tmp file {tmp_path}: {rm_err}", 'debug')
-        log(f"atomic_write_bytes failed for {file_path}: {e}", 'error')
-        return False
+atomic_write_json = _otaku_vfs.atomic_write_json
+atomic_write_text = _otaku_vfs.atomic_write_text
+atomic_write_bytes = _otaku_vfs.atomic_write_bytes
 
 
 def print(string, *args):
@@ -2257,3 +1314,7 @@ def timeIt(func):
         return result
 
     return wrap
+
+
+# Wire plugin host hooks into otaku_service.sync leaf so dynamic test patches on control.* stay transparent
+_otaku_sync.configure_hooks(settings_host=sys.modules[__name__])

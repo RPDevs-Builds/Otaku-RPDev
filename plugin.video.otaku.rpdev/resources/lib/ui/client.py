@@ -1,42 +1,25 @@
 """
-client.py - Otaku HTTP Client Layer
-====================================
-Full-featured HTTP client with keep-alive pooling, session management,
-Cloudflare/DDoS-Guard bypass, and a requests-compatible Response API.
-
-Architecture
-------------
-Session Mgmt     - Cookie/opener caching per domain with auto cleanup
-User Agents      - Cached random desktop/mobile UA strings
-Response         - Requests-like Response object (text, json, status_code)
-HTTP Verbs       - get / post / put / patch / delete / head / session_request
-Legacy Request   - Full-featured urllib request() with CF/DDG bypass
-Challenge Bypass - cfcookie / ddgcookie via FlareSolverr
-Helpers          - store / retrieve / byteify / strip_cookie_url
+client.py - Otaku HTTP Client Plugin Adapter & Challenge Bypass Layer
+======================================================================
+Wraps shared transport leaf `otaku_service.http_client` with plugin-bound
+`ConnectivityGate`, disk cookie storage (`control.dataPath`), and
+Cloudflare/DDoS-Guard/FlareSolverr challenge solvers while preserving
+every `resources.lib.ui.client.*` mock/patch target.
 """
 
 # -*- coding: utf-8 -*-
 
 import gzip
-import http.client
 import io
 import json
 import os
-import random
-import re
-import socket
-import ssl
-import sys
 import threading
 import time
-import urllib.request
 import urllib.parse
-import urllib.error
-import urllib.response
-import http.cookiejar
-import xbmcvfs
+import urllib.request
 
 from resources.lib.ui import control
+from otaku_service import http_client as _http, sync as _otaku_sync
 from otaku_service.connectivity import (
     _DNS_ERROR_SUBSTRINGS,
     _DNS_ERRNOS,
@@ -47,52 +30,47 @@ from otaku_service.connectivity import (
     bypass_connectivity_gate,
 )
 
+# ── Direct Re-Exports from Shared Transport Leaf ──────────────────────────
+TRANSLATEPATH = _http.TRANSLATEPATH
+CERT_FILE = _http.CERT_FILE
+_COOKIE_HEADER = _http._COOKIE_HEADER
+_HEADER_RE = _http._HEADER_RE
+_JSON_RAISE = _http._JSON_RAISE
+
+_SessionOpenerDict = _http._SessionOpenerDict
+_session_lock = _http._session_lock
+_session_cookies = _http._session_cookies
+_session_openers = _http._session_openers
+_session_timestamps = _http._session_timestamps
+_SESSION_TIMEOUT = _http._SESSION_TIMEOUT
+_USERAGENT_CACHE_TTL = _http._USERAGENT_CACHE_TTL
+_CLEANUP_EVERY_N_REQUESTS = _http._CLEANUP_EVERY_N_REQUESTS
+
+Response = _http.Response
+Session = _http.Session
+request = _http.request
+_build_response = _http._build_response
+clear_session = _http.clear_session
+_validate_url_scheme = _http._validate_url_scheme
+_get_ssl_context = _http._get_ssl_context
+_cleanup_old_sessions = _http._cleanup_old_sessions
+_get_cached_useragent = _http._get_cached_useragent
+_basic_request = _http._basic_request
+_add_request_header = _http._add_request_header
+_get_result = _http._get_result
+randomagent = _http.randomagent
+randommobileagent = _http.randommobileagent
+agent = _http.agent
+byteify = _http.byteify
+strip_cookie_url = _http.strip_cookie_url
+_url_with_headers = _http._url_with_headers
+_strip_url = _http._strip_url
+parse_retry_after = _http.parse_retry_after
+
 
 # ═══════════════════════════════════════════════════════════════════════════
-#  Constants & Session State
+#  Plugin-Bound Connectivity Gate
 # ═══════════════════════════════════════════════════════════════════════════
-
-TRANSLATEPATH = xbmcvfs.translatePath
-CERT_FILE = TRANSLATEPATH('special://xbmc/system/certs/cacert.pem')
-_COOKIE_HEADER = "Cookie"
-_HEADER_RE = re.compile(r"^([\w\d-]+?)=(.*?)$")
-
-# Enforce a global default socket timeout so hung DNS/sockets never freeze worker threads indefinitely
-try:
-    if socket.getdefaulttimeout() is None or socket.getdefaulttimeout() > 15.0:
-        socket.setdefaulttimeout(15.0)
-except Exception:
-    pass
-
-class _SessionOpenerDict(dict):
-    """Dict keyed by (domain, bool(verify)) with backward-compatible domain string lookup."""
-
-    def get(self, key, default=None):
-        if key in self:
-            return super().get(key, default)
-        if isinstance(key, str):
-            return super().get((key, True), super().get((key, False), default))
-        return default
-
-
-_session_lock = threading.Lock()
-_session_cookies = {}
-_session_openers = _SessionOpenerDict()
-_session_timestamps = {}
-_SESSION_TIMEOUT = 600  # 10 minutes
-
-_cached_useragent = None
-_cached_useragent_time = 0
-_cached_mobile_useragent = None
-_cached_mobile_useragent_time = 0
-_USERAGENT_CACHE_TTL = 3600  # 1 hour
-
-# Amortize session cleanup on a fixed interval instead of per-request random checks.
-_request_count = 0
-_CLEANUP_EVERY_N_REQUESTS = 128
-
-_VERIFIED_SSL_CONTEXT = None
-_UNVERIFIED_SSL_CONTEXT = None
 
 def _client_verify_connectivity():
     from resources.lib.ui import domains
@@ -126,1079 +104,129 @@ def clear_connectivity_gate():
     _connectivity_gate.reset()
 
 
-def _validate_url_scheme(url: str) -> str:
-    """Validate that the URL has an allowed HTTP/HTTPS scheme to prevent SSRF and LFI."""
-    if not url or not isinstance(url, str):
-        raise ValueError("URL must be a non-empty string")
-    url = url.strip()
-    if url.startswith('//'):
-        url = 'https:' + url
-    parsed = urllib.parse.urlparse(url)
-    scheme = parsed.scheme.lower()
-    if scheme not in ('http', 'https'):
-        raise ValueError(f"Unauthorized scheme '{scheme}'; only http and https are allowed")
-    return url
-
-
-def _get_ssl_context(verify=True):
-    """Return a cached SSLContext for verified or unverified requests without mutating global ssl defaults."""
-    global _VERIFIED_SSL_CONTEXT, _UNVERIFIED_SSL_CONTEXT
-    if not verify:
-        if _UNVERIFIED_SSL_CONTEXT is None:
-            ctx = ssl._create_unverified_context()
-            try:
-                ctx.set_alpn_protocols(['http/1.1'])
-            except (ssl.SSLError, NotImplementedError, AttributeError):
-                pass
-            _UNVERIFIED_SSL_CONTEXT = ctx
-        return _UNVERIFIED_SSL_CONTEXT
-    if _VERIFIED_SSL_CONTEXT is None:
-        try:
-            ctx = ssl.create_default_context(cafile=CERT_FILE)
-        except (ssl.SSLError, OSError):
-            ctx = ssl.create_default_context()
-        try:
-            ctx.set_alpn_protocols(['http/1.1'])
-        except (ssl.SSLError, NotImplementedError, AttributeError):
-            pass
-        _VERIFIED_SSL_CONTEXT = ctx
-    return _VERIFIED_SSL_CONTEXT
-
-
-def _cleanup_old_sessions():
-    """Clean up sessions older than timeout to prevent memory leaks"""
-    current_time = time.time()
-    with _session_lock:
-        expired_keys = [k for k, v in list(_session_timestamps.items()) if current_time - v > _SESSION_TIMEOUT]
-        for key in expired_keys:
-            domain_key = key[0] if isinstance(key, tuple) else key
-            _session_cookies.pop(domain_key, None)
-            _session_openers.pop(key, None)
-            _session_timestamps.pop(key, None)
-
-
-def _get_cached_useragent(mobile=False):
-    """Get cached user agent from memory to avoid database lookups"""
-    import time
-    global _cached_useragent, _cached_useragent_time, _cached_mobile_useragent, _cached_mobile_useragent_time
-
-    current_time = time.time()
-
-    # Check in-memory cache
-    if mobile:
-        if _cached_mobile_useragent and (current_time - _cached_mobile_useragent_time < _USERAGENT_CACHE_TTL):
-            return _cached_mobile_useragent
-    else:
-        if _cached_useragent and (current_time - _cached_useragent_time < _USERAGENT_CACHE_TTL):
-            return _cached_useragent
-
-    # Generate new user agent and cache in memory
-    agent = randommobileagent() if mobile else randomagent()
-
-    if mobile:
-        _cached_mobile_useragent = agent
-        _cached_mobile_useragent_time = current_time
-    else:
-        _cached_useragent = agent
-        _cached_useragent_time = current_time
-
-    return agent
-
-
 # ═══════════════════════════════════════════════════════════════════════════
-#  Response - Requests-Compatible Response Object
+#  HTTP Verbs - Thin Delegators Preserving `patch('...client.request')`
 # ═══════════════════════════════════════════════════════════════════════════
 
-_JSON_RAISE = object()
-
-
-class Response:
-    """
-    Requests-like Response object to match requests module API
-
-    Attributes:
-        text: Response content as string
-        content: Response content as bytes
-        status_code: HTTP status code
-        headers: Response headers dict
-        url: Final URL after redirects
-        cookies: Response cookies dict
-        ok: True if status_code < 400
-    """
-    def __init__(self, content, status_code=200, headers=None, url='', cookies=None, is_binary=False, is_connectivity_drop=False):
-        self._raw_content = content
-        self._is_binary = is_binary
-        self.status_code = status_code
-        self.headers = headers or {}
-        self.url = url
-        self.cookies = cookies or {}
-        self.ok = 200 <= status_code < 400
-        self.is_connectivity_drop = bool(is_connectivity_drop)
-
-    @property
-    def text(self):
-        """Response content as string"""
-        if isinstance(self._raw_content, bytes):
-            try:
-                return self._raw_content.decode('utf-8', errors='ignore')
-            except UnicodeDecodeError:
-                return self._raw_content.decode('latin-1', errors='ignore')
-        return self._raw_content or ''
-
-    @property
-    def content(self):
-        """Response content as bytes"""
-        if isinstance(self._raw_content, str):
-            return self._raw_content.encode('utf-8', errors='ignore')
-        return self._raw_content or b''
-
-    def json(self, default=_JSON_RAISE):
-        """Parse response content as JSON with optional default fallback."""
-        if not self.text:
-            return {} if default is _JSON_RAISE else default
-        sentinel = object()
-        parsed = control.loads_json(self.text, default=sentinel)
-        if parsed is sentinel:
-            if default is not _JSON_RAISE:
-                return default
-            raise ValueError("Invalid JSON response")
-        return parsed
-
-    def __bool__(self):
-        """Allow truthiness check like: if response:"""
-        return self._raw_content is not None and self.ok
-
-    def __repr__(self):
-        return f"<Response [{self.status_code}]>"
-
-
-# ═══════════════════════════════════════════════════════════════════════════
-#  Legacy Request - Full-Featured urllib with CF/DDG Bypass
-# ═══════════════════════════════════════════════════════════════════════════
-
-def request(
-        url,
-        close=True,
-        redirect=True,
-        error=False,
-        verify=True,
-        proxy=None,
-        post=None,
-        headers=None,
-        mobile=False,
-        XHR=False,
-        limit=None,
-        referer='',
-        cookie=None,
-        compression=True,
-        output='',
-        timeout=10,
-        jpost=False,
-        params=None,
-        method='',
-        use_session=False,
-        tls_version=None,
-        bypass_gate=False
-):
-    _tls_req_state.last_connectivity_drop = False
-    try:
-        if not url:
-            return
-
-        try:
-            url = _validate_url_scheme(url)
-        except ValueError as e:
-            control.log(f"client.request blocked URL: {e}", level='warning')
-            return None
-
-        if not (bypass_gate or getattr(_tls_req_state, 'bypass_dns_gate', False)) and _connectivity_gate.is_tripped():
-            _tls_req_state.last_connectivity_drop = True
-            control.log(f"Request paused cleanly by active 15s DNS/connectivity gate: {url}", 'debug')
-            return None
-
-        global _request_count
-        _request_count += 1
-        if _request_count % _CLEANUP_EVERY_N_REQUESTS == 0:
-            _cleanup_old_sessions()
-
-        # Initialize response to None to avoid UnboundLocalError
-        response = None
-
-        _headers = {}
-        if headers:
-            _headers.update(headers)
-        if _headers.get('verifypeer', '') == 'false':
-            verify = False
-            _headers.pop('verifypeer')
-
-        # Global SSL verification toggle override
-        if verify is True and not control.getBool('general.verify_ssl', default=True):
-            verify = False
-
-        # Parse domain for session management
-        uri = urllib.parse.urlparse(url)
-        domain = uri.scheme + '://' + uri.netloc
-        # system_proxy = urllib.request.getproxies()
-
-        handlers = []
-
-        if proxy is not None:
-            handlers += [urllib.request.ProxyHandler(
-                {'http': '%s' % proxy}), urllib.request.HTTPHandler]
-
-        if params is not None:
-            if isinstance(params, dict):
-                params = urllib.parse.urlencode(params, doseq=True)
-            if params:
-                sep = '&' if '?' in url else '?'
-                url = url + sep + params
-
-        if output == 'cookie' or output == 'extended' or not close:
-            cookies = http.cookiejar.LWPCookieJar()
-            handlers += [urllib.request.HTTPHandler(),
-                         urllib.request.HTTPCookieProcessor(cookies)]
-
-        start_time = (time.time() * 1000) if output == 'elapsed' else 0.0
-
-        # Enhanced SSL/TLS handling with multiple protocol support (WNT2-style)
-        ssl_context_created = False
-
-        # TLS version override for Cloudflare bypass (like WNT2's TLS adapters)
-        if tls_version:
-            try:
-                ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-                if not verify:
-                    ssl_context.check_hostname = False
-                    ssl_context.verify_mode = ssl.CERT_NONE
-                else:
-                    try:
-                        ssl_context.load_verify_locations(cafile=CERT_FILE)
-                    except (ssl.SSLError, OSError):
-                        ssl_context.load_default_certs()
-                    ssl_context.check_hostname = True
-                    ssl_context.verify_mode = ssl.CERT_REQUIRED
-
-                if hasattr(ssl, 'TLSVersion'):
-                    if tls_version == 'TLSv1_1':
-                        ssl_context.minimum_version = ssl.TLSVersion.TLSv1_1
-                        ssl_context.maximum_version = ssl.TLSVersion.TLSv1_1
-                    elif tls_version == 'TLSv1_2':
-                        ssl_context.minimum_version = ssl.TLSVersion.TLSv1_2
-                        ssl_context.maximum_version = ssl.TLSVersion.TLSv1_2
-
-                ssl_context.set_alpn_protocols(['http/1.1'])
-                handlers += [urllib.request.HTTPSHandler(context=ssl_context)]
-                ssl_context_created = True
-                control.log(f"Using TLS version: {tls_version}")
-            except Exception as e:
-                control.log(f"TLS override failed: {str(e)}")
-
-        if not ssl_context_created:
-            try:
-                ssl_context = _get_ssl_context(verify=bool(verify))
-                handlers += [urllib.request.HTTPSHandler(context=ssl_context)]
-                ssl_context_created = True
-            except (ssl.SSLError, OSError) as e:
-                control.log(f"client HTTPSHandler init error: {e}", 'debug')
-
-        if redirect is False:
-            class NoRedirectHandler(urllib.request.HTTPRedirectHandler):
-                def http_error_302(self, req, fp, code, msg, headers):
-                    infourl = urllib.response.addinfourl(fp, headers, req.full_url)
-                    if sys.version_info < (3, 9, 0):
-                        infourl.status = code
-                        infourl.code = code
-                    return infourl
-                http_error_300 = http_error_302
-                http_error_301 = http_error_302
-                http_error_303 = http_error_302
-                http_error_307 = http_error_302
-
-            handlers += [NoRedirectHandler()]
-
-        # Reuse existing session opener for domain when eligible, otherwise build a new local opener
-        can_use_session_opener = (use_session and redirect is not False and proxy is None and not tls_version)
-        session_key = (domain, bool(verify))
-        opener = None
-        if can_use_session_opener:
-            with _session_lock:
-                opener = _session_openers.get(session_key)
-                if opener is not None:
-                    _session_timestamps[session_key] = time.time()
-                    for h in getattr(opener, 'handlers', ()):
-                        if isinstance(h, urllib.request.HTTPCookieProcessor):
-                            cookies = h.cookiejar
-                            break
-        if opener is None:
-            opener = urllib.request.build_opener(*handlers) if handlers else urllib.request.build_opener()
-            if can_use_session_opener:
-                with _session_lock:
-                    _session_openers[session_key] = opener
-                    _session_timestamps[session_key] = time.time()
-
-        if url.startswith('//'):
-            url = 'http:' + url
-
-        if 'User-Agent' in _headers:
-            pass
-        elif mobile:
-            _headers['User-Agent'] = _get_cached_useragent(mobile=True)
-        else:
-            _headers['User-Agent'] = _get_cached_useragent(mobile=False)
-
-        if 'Referer' in _headers:
-            pass
-        elif referer:
-            _headers['Referer'] = referer
-
-        if 'Accept-Language' not in _headers:
-            _headers['Accept-Language'] = 'en-US,en'
-
-        if 'Accept' not in _headers:
-            _headers['Accept'] = '*/*'
-
-        if 'Connection' not in _headers:
-            if can_use_session_opener or not close:
-                _headers['Connection'] = 'keep-alive'
-
-        if 'X-Requested-With' in _headers:
-            pass
-        elif XHR:
-            _headers['X-Requested-With'] = 'XMLHttpRequest'
-
-        if 'Cookie' in _headers:
-            pass
-        elif cookie:
-            if isinstance(cookie, dict):
-                cookie = '; '.join(['{0}={1}'.format(x, y) for x, y in cookie.items()])
-            if cookie:
-                _headers['Cookie'] = cookie
-        else:
-            # Check for session cookies first
-            session_cookie = None
-            if use_session:
-                with _session_lock:
-                    session_cookie = _session_cookies.get(domain)
-            if session_cookie:
-                _headers['Cookie'] = session_cookie
-            else:
-                cpath = os.path.basename(urllib.parse.urlparse(url).netloc)
-                txt_path = os.path.join(control.dataPath, cpath + '.txt')
-                json_path = os.path.join(control.dataPath, cpath + '.json')
-                if control.pathExists(txt_path):
-                    ccookie = retrieve(cpath + '.txt')
-                    if ccookie:
-                        _headers['Cookie'] = ccookie
-                elif control.pathExists(json_path):
-                    raw_json = retrieve(cpath + '.json')
-                    if raw_json:
-                        cfhdrs = control.loads_json(raw_json, default={})
-                        if isinstance(cfhdrs, dict):
-                            _headers.update(cfhdrs)
-
-        if 'Accept-Encoding' in _headers:
-            pass
-        elif compression and limit is None:
-            _headers['Accept-Encoding'] = 'gzip'
-
-        url = byteify(url.replace(' ', '%20'))
-        req = urllib.request.Request(url)
-
-        if post is not None:
-            if jpost:
-                if isinstance(post, bytes):
-                    pass
-                elif isinstance(post, str):
-                    post = post.encode('utf8')
-                else:
-                    post = json.dumps(post).encode('utf8')
-                req = urllib.request.Request(url, post)
-                _headers.setdefault('Content-Type', 'application/json')
-                req.add_header('Content-Type', _headers['Content-Type'])
-            else:
-                if isinstance(post, (dict, list, tuple)):
-                    post = byteify(post)
-                    post = urllib.parse.urlencode(post, doseq=True)
-                if len(post) > 0:
-                    post = post.encode('utf8')
-                    req = urllib.request.Request(url, data=post)
-                else:
-                    req.get_method = lambda: 'POST'
-                    req.has_header = lambda header_name: (
-                        header_name == 'Content-type'
-                        or urllib.request.Request.has_header(req, header_name)
-                    )
-
-        if limit == '0':
-            req.get_method = lambda: 'HEAD'
-
-        if method:
-            req.get_method = lambda: method
-
-        _add_request_header(req, _headers)
-
-        try:
-            # Use local/session opener so concurrent threads never clobber global urllib state
-            req_timeout = float(timeout) if timeout is not None else 15.0
-            response = opener.open(req, timeout=req_timeout)
-        except urllib.error.HTTPError as e:
-            if error is True:
-                response = e
-            server = e.info().get('Server')
-            if server and 'cloudflare' in server.lower():
-                if e.info().get('Content-Encoding', '').lower() == 'gzip':
-                    buf = io.BytesIO(e.read())
-                    f = gzip.GzipFile(fileobj=buf)
-                    result = f.read()
-                    f.close()
-                else:
-                    result = e.read()
-                result = result.decode('utf-8', errors='ignore')
-                error_code = e.code
-
-                if _is_cf_hard_waf_block(result):
-                    url_parsed = urllib.parse.urlparse(url)
-                    netloc = '%s://%s/' % (url_parsed.scheme, url_parsed.netloc)
-                    control.log('%s returned a hard Cloudflare WAF IP/ASN block; skipping FlareSolverr.' % netloc)
-                    if output == 'extended':
-                        try:
-                            err_headers = dict([(item[0].title(), item[1]) for item in list(e.info().items())])
-                        except Exception:
-                            err_headers = {}
-                        return (result, str(error_code), err_headers, _headers, '', getattr(e, 'url', url))
-                    if error is True:
-                        return result
-                    return None
-
-                # Enhanced Cloudflare 403 handling with single TLS 1.2 retry (guarded by `not tls_version` to prevent recursion)
-                elif error_code == 403 and 'cf-alert-error' in result and not tls_version:
-                    control.log(f"Cloudflare 403 detected for {url}, trying TLS 1.2 bypass")
-                    for tls_ver in ('TLSv1_2',):
-                        try:
-                            control.log(f"Attempting {tls_ver} bypass")
-                            retry_response = request(
-                                url,
-                                close=close,
-                                redirect=redirect,
-                                error=error,
-                                verify=verify,
-                                post=post,
-                                headers=_headers,
-                                timeout=timeout,
-                                output=output,
-                                tls_version=tls_ver,
-                                use_session=use_session,
-                                jpost=jpost
-                            )
-                            if retry_response:
-                                if output == 'extended' and isinstance(retry_response, tuple) and len(retry_response) >= 2:
-                                    try:
-                                        if int(retry_response[1]) >= 400:
-                                            continue
-                                    except (ValueError, TypeError):
-                                        pass
-                                control.log(f"{tls_ver} bypass successful")
-                                return retry_response
-                        except Exception as retry_error:
-                            control.log(f"{tls_ver} bypass failed: {str(retry_error)}")
-                            continue
-
-                    control.log("All TLS bypass attempts failed")
-                    if output == 'extended':
-                        try:
-                            err_headers = dict([(item[0].title(), item[1]) for item in list(e.info().items())])
-                        except Exception:
-                            err_headers = {}
-                        return (result, str(error_code), err_headers, _headers, '', getattr(e, 'url', url))
-                    if not error:
-                        return None
-
-                elif _is_cf_solvable_challenge(error_code, e.info(), result):
-                    url_parsed = urllib.parse.urlparse(url)
-                    netloc = '%s://%s/' % (url_parsed.scheme, url_parsed.netloc)
-                    if control.getBool('fs_enable'):
-                        cf_solver = cfcookie()
-                        can_direct_solve = (post is None) or (not jpost)
-                        solved = cf_solver.solve_request(url, timeout, post=post if can_direct_solve else None) if can_direct_solve else None
-                        if solved and solved.get('status', 500) < 400 and solved.get('body') is not None:
-                            if use_session and solved.get('cookie'):
-                                with _session_lock:
-                                    _session_cookies['%s://%s' % (url_parsed.scheme, url_parsed.netloc)] = solved['cookie']
-                            return _format_solved_response(solved, _headers, output, start_time)
-
-                        cf_cookie, cf_ua = (cf_solver.cookie, cf_solver.ua) if can_direct_solve else cf_solver.get(netloc, timeout)
-                        if cf_cookie is None:
-                            control.log('%s has an unsolvable Cloudflare challenge.' % (netloc))
-                            if output == 'extended':
-                                try:
-                                    err_headers = dict([(item[0].title(), item[1]) for item in list(e.info().items())])
-                                except Exception:
-                                    err_headers = {}
-                                return (result, str(error_code), err_headers, _headers, '', getattr(e, 'url', url))
-                            if not error:
-                                return None
-                        if cf_cookie:
-                            _headers['Cookie'] = cf_cookie
-                        if cf_ua:
-                            _headers['User-Agent'] = cf_ua
-                        req = urllib.request.Request(url, data=post)
-                        _add_request_header(req, _headers)
-                        response = opener.open(req, timeout=float(timeout) if timeout is not None else 15.0)
-                    else:
-                        control.log('%s has a Cloudflare challenge.' % (netloc))
-                        if output == 'extended':
-                            try:
-                                err_headers = dict([(item[0].title(), item[1]) for item in list(e.info().items())])
-                            except Exception:
-                                err_headers = {}
-                            return (result, str(error_code), err_headers, _headers, '', getattr(e, 'url', url))
-                        if not error:
-                            return None
-                else:
-                    if output == 'extended':
-                        try:
-                            err_headers = dict([(item[0].title(), item[1]) for item in list(e.info().items())])
-                        except Exception:
-                            err_headers = {}
-                        return (result, str(error_code), err_headers, _headers, '', getattr(e, 'url', url))
-                    if error is True:
-                        return result
-                    else:
-                        return None
-            elif server and 'ddos-guard' in server.lower() and e.code in (403, 429, 503):
-                url_parsed = urllib.parse.urlparse(url)
-                netloc = '%s://%s/' % (url_parsed.scheme, url_parsed.netloc)
-                if control.getBool('fs_enable'):
-                    ddg_solver = ddgcookie()
-                    can_direct_solve = (post is None) or (not jpost)
-                    solved = ddg_solver.solve_request(url, timeout, post=post if can_direct_solve else None) if can_direct_solve else None
-                    if solved and solved.get('status', 500) < 400 and solved.get('body') is not None:
-                        if use_session and solved.get('cookie'):
-                            with _session_lock:
-                                _session_cookies['%s://%s' % (url_parsed.scheme, url_parsed.netloc)] = solved['cookie']
-                        return _format_solved_response(solved, _headers, output, start_time)
-
-                    ddg_cookie, ddg_ua = (ddg_solver.cookie, ddg_solver.ua) if can_direct_solve else ddg_solver.get(netloc, timeout)
-                    if ddg_cookie is None:
-                        control.log('%s has an unsolvable DDos-Guard challenge.' % (netloc))
-                        if not error:
-                            return None
-                    if ddg_cookie:
-                        _headers['Cookie'] = ddg_cookie
-                    if ddg_ua:
-                        _headers['User-Agent'] = ddg_ua
-                    req = urllib.request.Request(url, data=post)
-                    _add_request_header(req, _headers)
-                    response = opener.open(req, timeout=float(timeout) if timeout is not None else 15.0)
-                else:
-                    control.log('%s has a DDoS-Guard challenge.' % (netloc))
-                    if not error:
-                        return None
-            elif output == 'extended':
-                response = e
-            elif output == '':
-                control.log('Request-HTTPError (%s): %s' % (e.code, url))
-                if not error:
-                    return None
-        except urllib.error.URLError as e:
-            host = urllib.parse.urlparse(url).netloc
-            if is_dns_or_network_drop(e):
-                _tls_req_state.last_connectivity_drop = True
-                if not (bypass_gate or getattr(_tls_req_state, 'bypass_dns_gate', False)):
-                    _connectivity_gate.record_failure(host, e)
-            if output == '':
-                control.log('Request-Error (%s): %s' % (e.reason, url))
-            if not error:
-                return None
-            else:
-                # For error=True, return the error for extended output
-                response = e
-
-        # Safety check: if response is still None, return None
-        if response is None:
-            return None
-
-        if output == 'cookie':
-            try:
-                result = '; '.join(['%s=%s' % (i.name, i.value)
-                                    for i in cookies])
-            except (AttributeError, TypeError, KeyError) as e:
-                control.log(f"client cookie parse error: {e}", 'debug')
-            if close:
-                response.close()
-            return result
-
-        elif output == 'elapsed':
-            result = (time.time() * 1000) - start_time
-            if close:
-                response.close()
-            return int(result)
-
-        elif output == 'geturl':
-            result = response.url
-            if close:
-                response.close()
-            return result
-
-        elif output == 'headers':
-            result = response.headers
-            if close:
-                response.close()
-            return result
-
-        elif output == 'status_code':
-            result = response.code
-            if close:
-                response.close()
-            return result
-
-        elif output == 'chunk':
-            try:
-                content = int(response.headers['Content-Length'])
-            except Exception:
-                content = (2049 * 1024)
-            if content < (2048 * 1024):
-                return
-            result = response.read(16 * 1024)
-            if close:
-                response.close()
-            return result
-
-        elif output == 'file_size':
-            try:
-                content = int(response.headers['Content-Length'])
-            except Exception:
-                content = '0'
-            response.close()
-            return content
-
-        if limit == '0' or limit == 0:
-            result = response.read(1 * 1024)
-        elif limit is not None:
-            result = response.read(int(limit) * 1024)
-        else:
-            try:
-                result = response.read()
-            except http.client.IncompleteRead as e:
-                control.log(f'IncompleteRead: Got {len(e.partial)} bytes from {url}', 'warning')
-                result = e.partial
-                if not result:
-                    return None
-
-        encoding = None
-        text_content = False
-
-        if response.headers.get('content-encoding', '').lower() == 'gzip':
-            result = gzip.GzipFile(fileobj=io.BytesIO(result)).read()
-
-        content_type = response.headers.get('content-type', '').lower()
-
-        text_content = any(x in content_type for x in ['text', 'json', 'xml', 'mpegurl'])
-
-        if 'charset=' in content_type:
-            encoding = content_type.split('charset=')[-1].split(';')[0].strip().strip('"\'')
-
-        if 'text/vtt' in content_type or url.endswith('.srt') or url.endswith('.vtt'):
-            encoding = 'utf8'
-
-        if encoding is None:
-            epatterns = [r'<meta\s+http-equiv="Content-Type"\s+content="(?:.+?);\s+charset=(.+?)"',
-                         r'xml\s*version.+encoding="([^"]+)']
-            for epattern in epatterns:
-                epattern = epattern.encode('utf8')
-                r = re.search(epattern, result, re.IGNORECASE)
-                if r:
-                    encoding = r.group(1).decode('utf8')
-                    break
-
-        if encoding is None:
-            r = re.search(b'^#EXT', result, re.IGNORECASE)
-            if r:
-                encoding = 'utf8'
-        if encoding is not None:
-            result = result.decode(encoding, errors='ignore')
-            text_content = True
-        elif text_content and encoding is None:
-            # Try UTF-8 first (for modern APIs: JSON/XML from MAL, AniList, etc.)
-            # Fall back to latin-1 if UTF-8 fails (for legacy content)
-            # This fixes mojibake for Unicode chars like ×, -, …, accented letters, etc.
-            try:
-                result = result.decode('utf-8')
-            except UnicodeDecodeError:
-                result = result.decode('latin-1', errors='ignore')
-        else:
-            control.log('Unknown Page Encoding')
-
-        if isinstance(result, str) and _is_ddg_challenge(
-            getattr(response, 'code', 200),
-            response.headers.get('Server', ''),
-            result,
-        ):
-            url_parsed = urllib.parse.urlparse(url)
-            if control.getBool('fs_enable') and ((post is None) or (not jpost)):
-                solved = ddgcookie().solve_request(url, timeout, post=post)
-                if solved and solved.get('status', 500) < 400 and solved.get('body') is not None:
-                    if close:
-                        response.close()
-                    if use_session and solved.get('cookie'):
-                        with _session_lock:
-                            _session_cookies['%s://%s' % (url_parsed.scheme, url_parsed.netloc)] = solved['cookie']
-                    return _format_solved_response(solved, _headers, output, start_time)
-
-        if output == 'extended':
-            try:
-                response_headers = dict(
-                    [(item[0].title(), item[1]) for item in list(response.info().items())])
-            except Exception:
-                response_headers = response.headers
-            response_url = response.url
-            response_code = str(response.code)
-            try:
-                cookie = '; '.join(['%s=%s' % (i.name, i.value)
-                                    for i in cookies])
-            except (AttributeError, TypeError, KeyError) as e:
-                control.log(f"client response cookie parse error: {e}", 'debug')
-
-            _connectivity_gate.record_success()
-            if close:
-                response.close()
-            return (result, response_code, response_headers, _headers, cookie, response_url)
-        else:
-            _connectivity_gate.record_success()
-            if close:
-                response.close()
-            return result
-    except Exception as e:
-        host = urllib.parse.urlparse(url).netloc if url else ''
-        if is_dns_or_network_drop(e):
-            _tls_req_state.last_connectivity_drop = True
-            if not (bypass_gate or getattr(_tls_req_state, 'bypass_dns_gate', False)):
-                _connectivity_gate.record_failure(host, e)
-        control.log('Request-Error: (%s) => %s' % (str(e), url))
-        return
-
-
-# ═══════════════════════════════════════════════════════════════════════════
-#  HTTP Verbs - Requests-Compatible API
-# ═══════════════════════════════════════════════════════════════════════════
-
-def _build_response(result, url):
-    """Convert a raw request() result tuple into a Response object."""
-    is_drop = bool(getattr(_tls_req_state, 'last_connectivity_drop', False))
-    if result and isinstance(result, tuple) and len(result) >= 5:
-        content, status_code, response_headers, _req_headers, cookie, response_url = result
-        content_type = response_headers.get('Content-Type', '').lower()
-        is_binary = not any(x in content_type for x in ['text', 'json', 'xml', 'html', 'javascript'])
-        cookie_dict = {}
-        if cookie:
-            for item in cookie.split('; '):
-                if '=' in item:
-                    key, val = item.split('=', 1)
-                    cookie_dict[key] = val
-        return Response(
-            content=content,
-            status_code=int(status_code) if status_code else 200,
-            headers=response_headers,
-            url=response_url or url,
-            cookies=cookie_dict,
-            is_binary=is_binary
+def get(url, headers=None, timeout=10, verify=True, cookies=None, params=None, redirect=True, bypass_gate=False, retry_429=False):
+    """Requests-like GET. Returns a Response object."""
+    result = request(
+        url, headers=headers or {}, timeout=timeout, verify=verify,
+        cookie=cookies, params=params, redirect=redirect,
+        output='extended', use_session=True, bypass_gate=bypass_gate, retry_429=retry_429,
+    )
+    return _build_response(result, url)
+
+
+def post(url, data=None, json_data=None, headers=None, timeout=10, verify=True, cookies=None, params=None, retry_429=False):
+    """Requests-like POST. Returns a Response object."""
+    if json_data:
+        result = request(
+            url, post=json_data, jpost=True, headers=headers or {},
+            timeout=timeout, verify=verify, cookie=cookies, params=params,
+            output='extended', use_session=True, retry_429=retry_429,
         )
-    if result:
-        return Response(content=result, status_code=200, url=url)
-    return Response(content=None, status_code=0, url=url, is_connectivity_drop=is_drop)
-
-
-def get(url, headers=None, timeout=10, verify=True, cookies=None, params=None, redirect=True, bypass_gate=False):
-    """Requests-like GET.  Returns a Response object."""
-    result = request(url, headers=headers or {}, timeout=timeout, verify=verify,
-                     cookie=cookies, params=params, redirect=redirect,
-                     output='extended', use_session=True, bypass_gate=bypass_gate)
-    return _build_response(result, url)
-
-
-def post(url, data=None, json_data=None, headers=None, timeout=10, verify=True, cookies=None, params=None):
-    """Requests-like POST.  Returns a Response object."""
-    if json_data:
-        result = request(url, post=json_data, jpost=True, headers=headers or {},
-                         timeout=timeout, verify=verify, cookie=cookies, params=params,
-                         output='extended', use_session=True)
     else:
-        result = request(url, post=data, headers=headers or {}, timeout=timeout,
-                         verify=verify, cookie=cookies, params=params, output='extended', use_session=True)
+        result = request(
+            url, post=data, headers=headers or {}, timeout=timeout,
+            verify=verify, cookie=cookies, params=params,
+            output='extended', use_session=True, retry_429=retry_429,
+        )
     return _build_response(result, url)
 
 
-def put(url, data=None, json_data=None, headers=None, timeout=10, verify=True, cookies=None, params=None):
-    """Requests-like PUT.  Returns a Response object."""
+def put(url, data=None, json_data=None, headers=None, timeout=10, verify=True, cookies=None, params=None, retry_429=False):
+    """Requests-like PUT. Returns a Response object."""
     if json_data:
-        result = request(url, post=json_data, jpost=True, method='PUT', headers=headers or {},
-                         timeout=timeout, verify=verify, cookie=cookies, params=params,
-                         output='extended', use_session=True)
+        result = request(
+            url, post=json_data, jpost=True, method='PUT', headers=headers or {},
+            timeout=timeout, verify=verify, cookie=cookies, params=params,
+            output='extended', use_session=True, retry_429=retry_429,
+        )
     else:
-        result = request(url, post=data, method='PUT', headers=headers or {},
-                         timeout=timeout, verify=verify, cookie=cookies, params=params,
-                         output='extended', use_session=True)
+        result = request(
+            url, post=data, method='PUT', headers=headers or {},
+            timeout=timeout, verify=verify, cookie=cookies, params=params,
+            output='extended', use_session=True, retry_429=retry_429,
+        )
     return _build_response(result, url)
 
 
-def patch(url, data=None, json_data=None, headers=None, timeout=10, verify=True, cookies=None, params=None):
-    """Requests-like PATCH.  Returns a Response object."""
+def patch(url, data=None, json_data=None, headers=None, timeout=10, verify=True, cookies=None, params=None, retry_429=False):
+    """Requests-like PATCH. Returns a Response object."""
     if json_data:
-        result = request(url, post=json_data, jpost=True, method='PATCH', headers=headers or {},
-                         timeout=timeout, verify=verify, cookie=cookies, params=params,
-                         output='extended', use_session=True)
+        result = request(
+            url, post=json_data, jpost=True, method='PATCH', headers=headers or {},
+            timeout=timeout, verify=verify, cookie=cookies, params=params,
+            output='extended', use_session=True, retry_429=retry_429,
+        )
     else:
-        result = request(url, post=data, method='PATCH', headers=headers or {},
-                         timeout=timeout, verify=verify, cookie=cookies, params=params,
-                         output='extended', use_session=True)
+        result = request(
+            url, post=data, method='PATCH', headers=headers or {},
+            timeout=timeout, verify=verify, cookie=cookies, params=params,
+            output='extended', use_session=True, retry_429=retry_429,
+        )
     return _build_response(result, url)
 
 
-def delete(url, data=None, json_data=None, headers=None, timeout=10, verify=True, cookies=None, params=None):
-    """Requests-like DELETE.  Returns a Response object."""
+def delete(url, data=None, json_data=None, headers=None, timeout=10, verify=True, cookies=None, params=None, retry_429=False):
+    """Requests-like DELETE. Returns a Response object."""
     if json_data:
-        result = request(url, post=json_data, jpost=True, method='DELETE', headers=headers or {},
-                         timeout=timeout, verify=verify, cookie=cookies, params=params,
-                         output='extended', use_session=True)
+        result = request(
+            url, post=json_data, jpost=True, method='DELETE', headers=headers or {},
+            timeout=timeout, verify=verify, cookie=cookies, params=params,
+            output='extended', use_session=True, retry_429=retry_429,
+        )
     elif data:
-        result = request(url, post=data, method='DELETE', headers=headers or {},
-                         timeout=timeout, verify=verify, cookie=cookies, params=params,
-                         output='extended', use_session=True)
+        result = request(
+            url, post=data, method='DELETE', headers=headers or {},
+            timeout=timeout, verify=verify, cookie=cookies, params=params,
+            output='extended', use_session=True, retry_429=retry_429,
+        )
     else:
-        result = request(url, method='DELETE', headers=headers or {}, timeout=timeout,
-                         verify=verify, cookie=cookies, params=params, output='extended', use_session=True)
-    return _build_response(result, url)
+        result = request(
+            url, method='DELETE', headers=headers or {}, timeout=timeout,
+            verify=verify, cookie=cookies, params=params,
+            output='extended', use_session=True, retry_429=retry_429,
+        )
     return _build_response(result, url)
 
 
-def head(url, headers=None, timeout=10, verify=True, cookies=None, params=None):
-    """Requests-like HEAD (headers only, no body).  Returns a Response object."""
-    result = request(url, headers=headers or {}, timeout=timeout, verify=verify,
-                     cookie=cookies, params=params, limit='0',
-                     output='extended', use_session=True)
+def head(url, headers=None, timeout=10, verify=True, cookies=None, params=None, retry_429=False):
+    """Requests-like HEAD (headers only, no body). Returns a Response object."""
+    result = request(
+        url, headers=headers or {}, timeout=timeout, verify=verify,
+        cookie=cookies, params=params, limit='0',
+        output='extended', use_session=True, retry_429=retry_429,
+    )
     resp = _build_response(result, url)
-    resp._raw_content = ''  # HEAD has no body
+    resp._raw_content = ''
     return resp
 
 
 def session_request(url, method='GET', data=None, headers=None, timeout=10, verify=True):
-    """
-    Session-based request that maintains cookies across calls (like requests.Session)
-
-    Usage:
-        # Cookies will be automatically stored and reused for the same domain
-        response1 = client.session_request('https://example.com/login', method='POST', data={'user': 'test'})
-        response2 = client.session_request('https://example.com/protected')  # Uses cookies from first request
-    """
+    """Session-based request that maintains cookies across calls."""
     uri = urllib.parse.urlparse(url)
     domain = uri.scheme + '://' + uri.netloc
-
-    # Make request with session support
     if method.upper() == 'POST':
         result = request(url, post=data, headers=headers or {}, timeout=timeout, verify=verify, use_session=True, output='extended')
     else:
         result = request(url, headers=headers or {}, timeout=timeout, verify=verify, use_session=True, output='extended')
 
     if result and isinstance(result, tuple) and len(result) >= 5:
-        content, response_code, response_headers, request_headers, cookie, response_url = result
-        # Store cookies for this domain
+        content, _response_code, _response_headers, _request_headers, cookie, _response_url = result
         if cookie:
             with _session_lock:
                 _session_cookies[domain] = cookie
         return content
-    elif result:
+    if result:
         return result
-
     return None
 
 
-def clear_session():
-    """Clear all session cookies and openers"""
-    with _session_lock:
-        _session_cookies.clear()
-        _session_openers.clear()
-        _session_timestamps.clear()
-    clear_fs_fail_cache()
-    control.log("Session cache cleared")
-
-
 # ═══════════════════════════════════════════════════════════════════════════
-#  Session Class - Persistent Cookie Management
+#  Disk Cookie Storage
 # ═══════════════════════════════════════════════════════════════════════════
-
-class Session:
-    """
-    Requests-like Session class for persistent cookies and settings
-
-    Usage:
-        session = client.Session()
-        response = session.get('https://example.com')
-        response = session.post('https://example.com/login', data={'user': 'test'})
-        session.close()
-    """
-    def __init__(self):
-        self.cookies = {}
-        self.headers = {}
-        self._domain_cookies = {}
-
-    def _request(self, url, method='GET', data=None, json_data=None, headers=None, timeout=10, verify=True):
-        """Internal: execute a request, store cookies, return Response."""
-        merged_headers = self.headers.copy()
-        if headers:
-            merged_headers.update(headers)
-
-        domain = urllib.parse.urlparse(url).netloc
-        cookie_str = None
-        if domain in self._domain_cookies:
-            cookie_str = '; '.join([f'{k}={v}' for k, v in self._domain_cookies[domain].items()])
-
-        kwargs = dict(headers=merged_headers, timeout=timeout, verify=verify,
-                      cookie=cookie_str, use_session=False, output='extended')
-        if method == 'POST':
-            if json_data:
-                kwargs.update(post=json_data, jpost=True)
-            else:
-                kwargs.update(post=data)
-
-        result = request(url, **kwargs)
-
-        # Store cookies from the response before building the Response object
-        if result and isinstance(result, tuple) and len(result) >= 5:
-            cookie = result[4]
-            if cookie:
-                if domain not in self._domain_cookies:
-                    self._domain_cookies[domain] = {}
-                for item in cookie.split('; '):
-                    if '=' in item:
-                        key, val = item.split('=', 1)
-                        self._domain_cookies[domain][key] = val
-                        self.cookies[key] = val
-
-        resp = _build_response(result, url)
-        resp.cookies = self._domain_cookies.get(domain, {})
-        return resp
-
-    def get(self, url, headers=None, timeout=10, verify=True):
-        """GET request with session cookies"""
-        return self._request(url, 'GET', headers=headers, timeout=timeout, verify=verify)
-
-    def post(self, url, data=None, json_data=None, headers=None, timeout=10, verify=True):
-        """POST request with session cookies"""
-        return self._request(url, 'POST', data=data, json_data=json_data,
-                             headers=headers, timeout=timeout, verify=verify)
-
-    def close(self):
-        """Close the session and clear cookies"""
-        self.cookies.clear()
-        self._domain_cookies.clear()
-
-
-# ═══════════════════════════════════════════════════════════════════════════
-#  Low-Level Helpers
-# ═══════════════════════════════════════════════════════════════════════════
-
-def _basic_request(url, headers=None, post=None, timeout=60, jpost=False, limit=None):
-    try:
-        url = _validate_url_scheme(url)
-        request = urllib.request.Request(url)
-        if post is not None:
-            if jpost:
-                post = json.dumps(post)
-                post = post.encode('utf8')
-                request = urllib.request.Request(url, post)
-                request.add_header('Content-Type', 'application/json')
-            else:
-                if isinstance(post, (dict, list, tuple)):
-                    post = byteify(post)
-                    post = urllib.parse.urlencode(post, doseq=True)
-                if len(post) > 0:
-                    post = post.encode('utf8')
-                    request = urllib.request.Request(url, data=post)
-                else:
-                    request.get_method = lambda: 'POST'
-                    request.has_header = lambda header_name: (
-                        header_name == 'Content-type'
-                        or urllib.request.Request.has_header(request, header_name)
-                    )
-        if headers is not None:
-            _add_request_header(request, headers)
-        req_timeout = float(timeout if timeout is not None else 60.0)
-        response = urllib.request.urlopen(request, timeout=req_timeout)
-        return _get_result(response, limit)
-    except Exception:
-        return
-
-
-def _add_request_header(_request, headers):
-    try:
-        scheme = urllib.parse.urlparse(_request.get_full_url()).scheme
-        host = _request.host
-
-        referer = headers.get('Referer', '') or '%s://%s/' % (scheme, host)
-
-        _request.add_unredirected_header('Host', host)
-        _request.add_unredirected_header('Referer', referer)
-        for key in headers:
-            _request.add_header(key, headers[key])
-    except Exception:
-        return
-
-
-def _get_result(response, limit=None):
-    if limit == '0':
-        result = response.read(224 * 1024)
-    elif limit:
-        result = response.read(int(limit) * 1024)
-    else:
-        result = response.read(5242880)
-
-    try:
-        encoding = response.headers.get('Content-Encoding')
-    except Exception:
-        encoding = None
-    if encoding == 'gzip':
-        result = gzip.GzipFile(fileobj=io.BytesIO(result)).read()
-
-    return result
-
-
-def randomagent():
-    _agents = [
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:109.0) Gecko/20100101 Firefox/117.0',
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/117.0.8464.47 Safari/537.36 OPR/117.0.8464.47',
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36 Edg/116.0.1938.62',
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/118.0.0.0 Safari/537.36',
-        'Mozilla/5.0 (Macintosh; Intel Mac OS X 17.1.2) AppleWebKit/800.6.25 (KHTML, like Gecko) Version/17.2 Safari/605.1.15',
-        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36',
-        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:109.0) Gecko/20100101 Firefox/117.0',
-        'Mozilla/5.0 (Macintosh; Intel Mac OS X 13_5_2) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/117.0.0.0 Safari/537.36 Vivaldi/6.2.3105.48',
-        'Mozilla/5.0 (MacBook Air; M1 Mac OS X 11_4) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/14.1.1 Safari/604.1',
-        'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:109.0) Gecko/20100101 Firefox/117.0',
-        'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/113.0.0.0 Safari/537.36',
-        'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.21 (KHTML, like Gecko) konqueror/4.14.26 Safari/537.21'
-    ]
-    return random.choice(_agents)
-
-
-# — User Agents —
-
-def randommobileagent():
-    _mobagents = [
-        'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
-        'Mozilla/5.0 (iPad; CPU OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.4 Mobile/15E148 Safari/604.1',
-        'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/116.0.5845.177 Mobile/15E148 Safari/604.1',
-        'Mozilla/5.0 (Linux; Android 12; motorola edge (2022)) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/99.0.4844.88 Mobile Safari/537.36',
-        'Mozilla/5.0 (Linux; Android 13; SAMSUNG SM-A546B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/22.0 Chrome/111.0.5563.116 Mobile Safari/537.3',
-        'Mozilla/5.0 (Linux; Android 13; V2302A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/87.0.4280.141 Mobile Safari/537.36 VivoBrowser/14.5.10.2'
-    ]
-    return random.choice(_mobagents)
-
-
-def agent():
-    return 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/113.0.0.0 Safari/537.36'
-
-
-# — File storage —
 
 def store(ftext, fname):
     safe_name = os.path.basename(fname)
@@ -1216,8 +244,23 @@ def retrieve(fname):
         except Exception as e:
             control.log(f"retrieve error for {safe_name}: {e}", 'warning')
             return None
-    else:
-        return None
+    return None
+
+
+def _lookup_disk_cookies(url, req_headers):
+    cpath = os.path.basename(urllib.parse.urlparse(url).netloc)
+    txt_path = os.path.join(control.dataPath, cpath + '.txt')
+    json_path = os.path.join(control.dataPath, cpath + '.json')
+    if control.pathExists(txt_path):
+        ccookie = retrieve(cpath + '.txt')
+        if ccookie:
+            req_headers['Cookie'] = ccookie
+    elif control.pathExists(json_path):
+        raw_json = retrieve(cpath + '.json')
+        if raw_json:
+            cfhdrs = control.loads_json(raw_json, default={})
+            if isinstance(cfhdrs, dict):
+                req_headers.update(cfhdrs)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -1226,7 +269,7 @@ def retrieve(fname):
 
 _FS_FAIL_CACHE = {}
 _FS_FAIL_LOCK = threading.Lock()
-_FS_FAIL_TTL = 600.0  # 10-minute per-host negative cache for unsolvable challenges
+_FS_FAIL_TTL = 600.0
 
 
 def clear_fs_fail_cache():
@@ -1528,50 +571,180 @@ class ddgcookie:
                 control.log('%s returned cookies without __ddg* tokens. Could not collect tokens.' % netloc)
 
 
-# ═══════════════════════════════════════════════════════════════════════════
-#  URL & Cookie Helpers
-# ═══════════════════════════════════════════════════════════════════════════
+def _handle_http_error_challenge(
+    *, e, url, req_headers, opener, post, jpost, close, redirect, error, verify,
+    timeout, output, tls_version, use_session, start_time,
+):
+    server = e.info().get('Server')
+    if server and 'cloudflare' in server.lower():
+        if e.info().get('Content-Encoding', '').lower() == 'gzip':
+            with gzip.GzipFile(fileobj=io.BytesIO(e.read())) as f:
+                result = f.read()
+        else:
+            result = e.read()
+        result = result.decode('utf-8', errors='ignore')
+        error_code = e.code
 
-def byteify(data, ignore_dicts=False):
-    if isinstance(data, list):
-        return [byteify(item, ignore_dicts=True) for item in data]
-    if isinstance(data, dict) and not ignore_dicts:
-        return dict([(byteify(key, ignore_dicts=True), byteify(
-            value, ignore_dicts=True)) for key, value in data.items()])
-    return data
+        if _is_cf_hard_waf_block(result):
+            url_parsed = urllib.parse.urlparse(url)
+            netloc = '%s://%s/' % (url_parsed.scheme, url_parsed.netloc)
+            control.log('%s returned a hard Cloudflare WAF IP/ASN block; skipping FlareSolverr.' % netloc)
+            if output == 'extended':
+                try:
+                    err_headers = dict([(item[0].title(), item[1]) for item in list(e.info().items())])
+                except Exception:
+                    err_headers = {}
+                return True, 'return', (result, str(error_code), err_headers, req_headers, '', getattr(e, 'url', url))
+            if error is True:
+                return True, 'return', result
+            return True, 'return', None
+
+        if error_code == 403 and 'cf-alert-error' in result and not tls_version:
+            control.log(f"Cloudflare 403 detected for {url}, trying TLS 1.2 bypass")
+            for tls_ver in ('TLSv1_2',):
+                try:
+                    control.log(f"Attempting {tls_ver} bypass")
+                    retry_response = request(
+                        url, close=close, redirect=redirect, error=error, verify=verify,
+                        post=post, headers=req_headers, timeout=timeout, output=output,
+                        tls_version=tls_ver, use_session=use_session, jpost=jpost,
+                    )
+                    if retry_response:
+                        if output == 'extended' and isinstance(retry_response, tuple) and len(retry_response) >= 2:
+                            try:
+                                if int(retry_response[1]) >= 400:
+                                    continue
+                            except (ValueError, TypeError):
+                                pass
+                        control.log(f"{tls_ver} bypass successful")
+                        return True, 'return', retry_response
+                except Exception as retry_error:
+                    control.log(f"{tls_ver} bypass failed: {str(retry_error)}")
+                    continue
+            control.log("All TLS bypass attempts failed")
+            if output == 'extended':
+                try:
+                    err_headers = dict([(item[0].title(), item[1]) for item in list(e.info().items())])
+                except Exception:
+                    err_headers = {}
+                return True, 'return', (result, str(error_code), err_headers, req_headers, '', getattr(e, 'url', url))
+            if not error:
+                return True, 'return', None
+            return True, 'response', e
+
+        if _is_cf_solvable_challenge(error_code, e.info(), result):
+            url_parsed = urllib.parse.urlparse(url)
+            netloc = '%s://%s/' % (url_parsed.scheme, url_parsed.netloc)
+            if control.getBool('fs_enable'):
+                cf_solver = cfcookie()
+                can_direct_solve = (post is None) or (not jpost)
+                solved = cf_solver.solve_request(url, timeout, post=post if can_direct_solve else None) if can_direct_solve else None
+                if solved and solved.get('status', 500) < 400 and solved.get('body') is not None:
+                    if use_session and solved.get('cookie'):
+                        with _session_lock:
+                            _session_cookies['%s://%s' % (url_parsed.scheme, url_parsed.netloc)] = solved['cookie']
+                    return True, 'return', _format_solved_response(solved, req_headers, output, start_time)
+
+                cf_cookie, cf_ua = (cf_solver.cookie, cf_solver.ua) if can_direct_solve else cf_solver.get(netloc, timeout)
+                if cf_cookie is None:
+                    control.log('%s has an unsolvable Cloudflare challenge.' % (netloc))
+                    if output == 'extended':
+                        try:
+                            err_headers = dict([(item[0].title(), item[1]) for item in list(e.info().items())])
+                        except Exception:
+                            err_headers = {}
+                        return True, 'return', (result, str(error_code), err_headers, req_headers, '', getattr(e, 'url', url))
+                    if not error:
+                        return True, 'return', None
+                if cf_cookie:
+                    req_headers['Cookie'] = cf_cookie
+                if cf_ua:
+                    req_headers['User-Agent'] = cf_ua
+                req = urllib.request.Request(url, data=post)
+                _add_request_header(req, req_headers)
+                return True, 'response', opener.open(req, timeout=float(timeout) if timeout is not None else 15.0)
+            control.log('%s has a Cloudflare challenge.' % (netloc))
+            if output == 'extended':
+                try:
+                    err_headers = dict([(item[0].title(), item[1]) for item in list(e.info().items())])
+                except Exception:
+                    err_headers = {}
+                return True, 'return', (result, str(error_code), err_headers, req_headers, '', getattr(e, 'url', url))
+            if not error:
+                return True, 'return', None
+            return True, 'response', e
+
+        if output == 'extended':
+            try:
+                err_headers = dict([(item[0].title(), item[1]) for item in list(e.info().items())])
+            except Exception:
+                err_headers = {}
+            return True, 'return', (result, str(error_code), err_headers, req_headers, '', getattr(e, 'url', url))
+        if error is True:
+            return True, 'return', result
+        return True, 'return', None
+
+    if server and 'ddos-guard' in server.lower() and e.code in (403, 429, 503):
+        url_parsed = urllib.parse.urlparse(url)
+        netloc = '%s://%s/' % (url_parsed.scheme, url_parsed.netloc)
+        if control.getBool('fs_enable'):
+            ddg_solver = ddgcookie()
+            can_direct_solve = (post is None) or (not jpost)
+            solved = ddg_solver.solve_request(url, timeout, post=post if can_direct_solve else None) if can_direct_solve else None
+            if solved and solved.get('status', 500) < 400 and solved.get('body') is not None:
+                if use_session and solved.get('cookie'):
+                    with _session_lock:
+                        _session_cookies['%s://%s' % (url_parsed.scheme, url_parsed.netloc)] = solved['cookie']
+                return True, 'return', _format_solved_response(solved, req_headers, output, start_time)
+
+            ddg_cookie, ddg_ua = (ddg_solver.cookie, ddg_solver.ua) if can_direct_solve else ddg_solver.get(netloc, timeout)
+            if ddg_cookie is None:
+                control.log('%s has an unsolvable DDos-Guard challenge.' % (netloc))
+                if not error:
+                    return True, 'return', None
+            if ddg_cookie:
+                req_headers['Cookie'] = ddg_cookie
+            if ddg_ua:
+                req_headers['User-Agent'] = ddg_ua
+            req = urllib.request.Request(url, data=post)
+            _add_request_header(req, req_headers)
+            return True, 'response', opener.open(req, timeout=float(timeout) if timeout is not None else 15.0)
+        control.log('%s has a DDoS-Guard challenge.' % (netloc))
+        if not error:
+            return True, 'return', None
+        return True, 'response', e
+
+    return False, None, None
 
 
-def strip_cookie_url(url):
-    url, headers = _strip_url(url)
-    if _COOKIE_HEADER in headers.keys():
-        del headers[_COOKIE_HEADER]
-
-    return _url_with_headers(url, headers)
-
-
-def _url_with_headers(url, headers):
-    if not len(headers.keys()):
-        return url
-
-    headers_arr = [
-        "%s=%s" % (key, urllib.parse.quote_plus(value))
-        for key, value in headers.items()
-    ]
-
-    return "|".join([url] + headers_arr)
+def _handle_body_challenge(
+    *, url, response, result, req_headers, post, jpost, timeout, output, start_time, use_session, close,
+):
+    if _is_ddg_challenge(getattr(response, 'code', 200), response.headers.get('Server', ''), result):
+        url_parsed = urllib.parse.urlparse(url)
+        if control.getBool('fs_enable') and ((post is None) or (not jpost)):
+            solved = ddgcookie().solve_request(url, timeout, post=post)
+            if solved and solved.get('status', 500) < 400 and solved.get('body') is not None:
+                if close:
+                    response.close()
+                if use_session and solved.get('cookie'):
+                    with _session_lock:
+                        _session_cookies['%s://%s' % (url_parsed.scheme, url_parsed.netloc)] = solved['cookie']
+                return True, _format_solved_response(solved, req_headers, output, start_time)
+    return False, None
 
 
-def _strip_url(url):
-    if url.find('|') == -1:
-        return (url, {})
-
-    headers = url.split('|')
-    target_url = headers.pop(0)
-    out_headers = {}
-    for h in headers:
-        m = _HEADER_RE.findall(h)
-        if not len(m):
-            continue
-        out_headers[m[0][0]] = urllib.parse.unquote_plus(m[0][1])
-
-    return (target_url, out_headers)
+# Wire plugin hooks into shared transport leaf while preserving dynamic test patches on client.*
+_http.configure_hooks(
+    log_fn=lambda msg, level='debug': control.log(msg, level),
+    verify_ssl_fn=lambda: control.getBool('general.verify_ssl', default=True),
+    cookie_lookup_fn=_lookup_disk_cookies,
+    http_error_handler_fn=_handle_http_error_challenge,
+    body_challenge_handler_fn=_handle_body_challenge,
+    clear_solver_cache_fn=clear_fs_fail_cache,
+    connectivity_gate=_connectivity_gate,
+    wait_abort_fn=lambda s: control.monitor.waitForAbort(s),
+    ssl_context_fn=lambda verify=True: _get_ssl_context(verify=verify),
+    request_fn=lambda *a, **kw: request(*a, **kw),
+)
+_otaku_sync.configure_hooks(http_get_fn=lambda url, **kw: get(url, **kw))

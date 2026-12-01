@@ -32,11 +32,11 @@ Otaku-RPDev/
 │           ├── indexers/               # 7 indexers (otaku, otaku_next_up, jikanmoe, anizip, kitsu, simkl, anidb)
 │           ├── WatchlistFlavor/        # AniList, MyAnimeList, Kitsu, Simkl sync, Conflict Engine & Drift Auditor
 │           └── windows/                # 20 custom WindowXML controllers (resolver, source_select, get_sources_window, filter_select, sort_select, series_profile, stats_window, anichart, menu_order, settings_backup, etc.)
-├── service.otaku.rpdev/                # v1.2.1 background daemon (xbmc.service) + shared module (xbmc.python.module; 10 .py files)
+├── service.otaku.rpdev/                # v1.2.1 background daemon (xbmc.service) + shared module (xbmc.python.module; 13 .py files)
 │   ├── service.py                      # Zero-plugin-import pre-prune migration (service+subtitle), up-to-30s require_registered=True AddonManager readiness wait, standby-aware loop, <2s teardown + release_kodi_proxies()
 │   └── resources/
 │       ├── settings.xml                # 61 declared settings across 3 categories (Cache & Database, Maintenance, Solvers, Network & Debug — 30 SERVICE_SETTING_IDS + 31 actions)
-│       └── lib/otaku_service/          # 9 modules: __init__, circuit_breaker, connectivity, daemon, metrics, migration, safe_json, sqlite_pool, sync (zero plugin imports in leaf modules)
+│       └── lib/otaku_service/          # 12 modules: __init__, daemon + 10 AST-enforced zero-plugin/zero-3rd-party leaves (circuit_breaker, connectivity, http_client, metrics, migration, safe_json, settings_proxy, sqlite_pool, sync, vfs)
 ├── service.subtitles.otaku.rpdev/      # v1.1.1 native Kodi xbmc.subtitle.module companion (service.py — no default.py; 29 settings across 2 categories: Subtitle Service, Subtitle Providers — 24 SUBTITLE_SETTING_IDS + 5 actions)
 ├── context.otaku.rpdev/                # v1.0.50 standalone widget-aware context menu add-on (default.py, 18 context items, RO info.db API client keys table `info`, 494 deduplicated studio PNGs/style + 21 genre PNGs)
 ├── scripts/                            # verify_all.py, qa_fast.py, e2e_v630_suite.py, audit_onn_logs.py, release_addon.py, audit_function_coverage.py, test_kodi_installs.py

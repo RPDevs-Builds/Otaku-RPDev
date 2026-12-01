@@ -278,7 +278,7 @@ def probe_mkv_chapters_ebml(play_url: str, timeout: int = 8) -> list[dict]:
                 req_headers['User-Agent'] = 'Mozilla/5.0'
             req = urllib.request.Request(clean_url, headers=req_headers)
             try:
-                with urllib.request.urlopen(req, timeout=timeout, context=client._get_ssl_context()) as resp:
+                with urllib.request.urlopen(req, timeout=float(timeout), context=client._get_ssl_context()) as resp:
                     return resp.read()
             except Exception:
                 return b''

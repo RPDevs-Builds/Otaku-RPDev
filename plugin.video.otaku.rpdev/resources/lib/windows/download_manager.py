@@ -253,15 +253,18 @@ class Manager:
         self.speed = 0
         self.status = "downloading"
 
+        from resources.lib.ui import client
+        ssl_ctx = client._get_ssl_context(verify=control.getBool('general.verify_ssl', default=True))
+
         # Use urllib.request to get the headers
         request = urllib.request.Request(url, headers=headers, method='HEAD')
-        with urllib.request.urlopen(request, timeout=15) as head:
+        with urllib.request.urlopen(request, timeout=15.0, context=ssl_ctx) as head:
             self.file_size = int(head.getheader("content-length", 0) or 0)
         self.file_size_display = self.get_display_size(self.file_size)
 
         # Use urllib.request to get the content
         get_request = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(get_request, timeout=30) as response:
+        with urllib.request.urlopen(get_request, timeout=30.0, context=ssl_ctx) as response:
             chunks = iter(lambda: response.read(1024 * 1024 * 8), b'')
 
             control.notify(control.ADDON_NAME, 'Download Started')

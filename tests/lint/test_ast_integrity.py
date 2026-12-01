@@ -380,10 +380,18 @@ class TestASTIntegrity(unittest.TestCase):
         )
 
     def test_otaku_service_leaf_modules_zero_plugin_imports(self):
-        """Phase 2 leaf modules under service.otaku.rpdev must maintain ZERO imports from plugin.video.otaku.rpdev."""
-        leaf_names = ('migration.py', 'metrics.py', 'safe_json.py', 'connectivity.py', 'circuit_breaker.py', 'sqlite_pool.py')
+        """All 10 leaf modules under service.otaku.rpdev must maintain ZERO plugin (resources.*) and ZERO 3rd-party imports."""
+        leaf_names = (
+            'migration.py', 'metrics.py', 'safe_json.py', 'connectivity.py',
+            'circuit_breaker.py', 'sqlite_pool.py', 'vfs.py', 'settings_proxy.py',
+            'http_client.py', 'sync.py',
+        )
         leaf_dir = os.path.join(SERVICE_ADDON_DIR, 'resources', 'lib', 'otaku_service')
+        allowed_roots = set(getattr(sys, 'stdlib_module_names', ())) | {
+            'xbmc', 'xbmcaddon', 'xbmcgui', 'xbmcplugin', 'xbmcvfs', 'otaku_service',
+        }
         violations = []
+        third_party = []
         for fn in leaf_names:
             path = os.path.normpath(os.path.join(leaf_dir, fn))
             self.assertTrue(os.path.isfile(path), f"Missing leaf module: {path}")
@@ -392,12 +400,19 @@ class TestASTIntegrity(unittest.TestCase):
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
                     for alias in node.names:
+                        root = alias.name.split('.')[0]
                         if alias.name.startswith('resources') or 'otaku.rpdev' in alias.name:
                             violations.append((fn, node.lineno, alias.name))
+                        elif allowed_roots and root not in allowed_roots:
+                            third_party.append((fn, node.lineno, alias.name))
                 elif isinstance(node, ast.ImportFrom) and node.module:
+                    root = node.module.split('.')[0]
                     if node.module.startswith('resources') or 'otaku.rpdev' in node.module:
                         violations.append((fn, node.lineno, node.module))
+                    elif allowed_roots and root not in allowed_roots:
+                        third_party.append((fn, node.lineno, node.module))
         self.assertEqual(violations, [], f"Leaf modules in otaku_service must not import plugin modules: {violations}")
+        self.assertEqual(third_party, [], f"Leaf modules in otaku_service must not import 3rd-party script.module.* packages: {third_party}")
 
     def test_zero_bs4_css_selectors_requiring_soupsieve(self):
         """BeautifulSoup .select() / .select_one() require optional soupsieve not guaranteed in Kodi; use find/find_all."""
@@ -606,22 +621,27 @@ class TestASTIntegrity(unittest.TestCase):
         self.assertEqual(violations, [], f"Deprecated ListItem.setInfo() calls detected: {violations}")
 
     def test_zero_int_timeout_truncation_in_client_py(self):
-        """AGENTS.md §11: client.py must cast timeouts via float(timeout), never int(timeout)."""
-        client_path = os.path.join(ADDON_DIR, 'resources', 'lib', 'ui', 'client.py')
-        with open(client_path, 'r', encoding='utf-8') as f:
-            tree = ast.parse(f.read(), filename=client_path)
+        """AGENTS.md §11: client.py & otaku_service/http_client.py must cast timeouts via float(timeout), never int(timeout)."""
+        targets = (
+            os.path.join(ADDON_DIR, 'resources', 'lib', 'ui', 'client.py'),
+            os.path.join(SERVICE_ADDON_DIR, 'resources', 'lib', 'otaku_service', 'http_client.py'),
+        )
         violations = []
-        for node in ast.walk(tree):
-            if (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Name)
-                and node.func.id == 'int'
-                and node.args
-                and isinstance(node.args[0], ast.Name)
-                and 'timeout' in node.args[0].id.lower()
-            ):
-                violations.append((os.path.relpath(client_path, REPO_ROOT), node.lineno))
-        self.assertEqual(violations, [], f"int(timeout) truncation detected in client.py: {violations}")
+        for target_path in targets:
+            self.assertTrue(os.path.isfile(target_path), f"Missing HTTP client target: {target_path}")
+            with open(target_path, 'r', encoding='utf-8') as f:
+                tree = ast.parse(f.read(), filename=target_path)
+            for node in ast.walk(tree):
+                if (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Name)
+                    and node.func.id == 'int'
+                    and node.args
+                    and isinstance(node.args[0], ast.Name)
+                    and 'timeout' in node.args[0].id.lower()
+                ):
+                    violations.append((os.path.relpath(target_path, REPO_ROOT), node.lineno))
+        self.assertEqual(violations, [], f"int(timeout) truncation detected in HTTP client modules: {violations}")
 
     def test_zero_circular_addon_dependencies(self):
         """All repo addon.xml <requires>/<import> graphs must be acyclic (Kodi 22 freezes on circular deps)."""

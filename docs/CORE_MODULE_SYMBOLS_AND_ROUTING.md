@@ -12,9 +12,9 @@ Exact AST measurements across the 8 core/routing modules (including Wave 1 extra
 
 | Module | Lines | Classes | Total / Public Funcs | Top-Level Imports |
 |---|---:|---:|---:|---|
-| [`ui/control.py`](../plugin.video.otaku.rpdev/resources/lib/ui/control.py) | 2,259 | 7 | 170 / 150 | `xbmc`, `xbmcgui`, `xbmcaddon`, `xbmcplugin`, `xbmcvfs`, `os`, `sys`, `json`, `shutil`, `subprocess`, `threading`, `time`, `re`, `urllib.parse`, `otaku_service.{metrics,safe_json}`, `resources.lib.ui.listitem_builder` |
+| [`ui/control.py`](../plugin.video.otaku.rpdev/resources/lib/ui/control.py) | 1,320 | 1 | 80 / 75 | `xbmc`, `xbmcgui`, `xbmcaddon`, `xbmcplugin`, `xbmcvfs`, `os`, `sys`, `json`, `shutil`, `subprocess`, `re`, `urllib.parse`, `otaku_service.{metrics,safe_json,settings_proxy,sync,vfs}`, `resources.lib.ui.listitem_builder` |
 | [`ui/listitem_builder.py`](../plugin.video.otaku.rpdev/resources/lib/ui/listitem_builder.py) | 621 | 0 | 13 / 10 | `os`, `re`, `random`, `unicodedata`, `functools.partial`, `concurrent.futures.ThreadPoolExecutor`, `xbmc` |
-| [`ui/client.py`](../plugin.video.otaku.rpdev/resources/lib/ui/client.py) | 1,577 | 6 | 60 / 31 | `gzip`, `http.client`, `io`, `json`, `os`, `random`, `re`, `socket`, `ssl`, `sys`, `threading`, `time`, `urllib.{request,parse,error,response}`, `http.cookiejar`, `xbmcvfs`, `resources.lib.ui.control`, `otaku_service.connectivity.*` |
+| [`ui/client.py`](../plugin.video.otaku.rpdev/resources/lib/ui/client.py) | 750 | 3 | 33 / 19 | `gzip`, `io`, `json`, `os`, `threading`, `time`, `urllib.{parse,request}`, `resources.lib.ui.control`, `otaku_service.{http_client,sync,connectivity}` |
 | [`ui/player.py`](../plugin.video.otaku.rpdev/resources/lib/ui/player.py) | 2,638 | 3 | 70 / 35 | `os`, `re`, `time`, `threading`, `xbmc`, `xbmcgui`, `xbmcvfs`, `service`, `json`, `resources.lib.ui.{control,database,kodi_video_db,source_utils}`, `resources.lib.endpoints.{aniskip,anime_skip,introdb}`, `resources.lib.indexers`, `resources.lib.pages.EMBED_SKIP_PREFIXES`, `resources.lib.windows.base_window.run_modal` |
 | [`ui/kodi_video_db.py`](../plugin.video.otaku.rpdev/resources/lib/ui/kodi_video_db.py) | 122 | 0 | 2 / 2 | `os`, `re`, `sqlite3`, `pathlib.Path`, `xbmcvfs`, `resources.lib.ui.control` |
 | [`routes/tools.py`](../plugin.video.otaku.rpdev/resources/lib/routes/tools.py) | 1,655 | 0 | 62 / 58 | `os`, `time`, `xml.etree.ElementTree`, `resources.lib.MetaBrowser`, `resources.lib.ui.{control,database,domains,utils}`, `resources.lib.ui.router.Route` |
@@ -49,8 +49,11 @@ Exact AST measurements across the 8 core/routing modules (including Wave 1 extra
 | [`otaku_service/metrics.py`](../service.otaku.rpdev/resources/lib/otaku_service/metrics.py) | 50 | 0 | 2 / 2 | `re`, `xbmc` |
 | [`otaku_service/migration.py`](../service.otaku.rpdev/resources/lib/otaku_service/migration.py) | 330 | 0 | 6 / 2 | `os`, `xml.etree.ElementTree`, `xbmc`, `xbmcaddon`, `xbmcvfs`, `otaku_service.metrics` |
 | [`otaku_service/safe_json.py`](../service.otaku.rpdev/resources/lib/otaku_service/safe_json.py) | 40 | 0 | 2 / 2 | `json` |
-| [`otaku_service/sqlite_pool.py`](../service.otaku.rpdev/resources/lib/otaku_service/sqlite_pool.py) | 215 | 0 | 9 / 8 | `os`, `random`, `threading`, `time`, `urllib.parse`, `sqlite3.{OperationalError,dbapi2}` |
-| [`otaku_service/sync.py`](../service.otaku.rpdev/resources/lib/otaku_service/sync.py) | 294 | 0 | 7 / 3 | `hashlib`, `os`, `shutil`, `threading`, `time`, `xbmc`, `resources.lib.ui.{client,control}` |
+| [`otaku_service/sqlite_pool.py`](../service.otaku.rpdev/resources/lib/otaku_service/sqlite_pool.py) | 250 | 0 | 10 / 9 | `os`, `random`, `threading`, `time`, `urllib.parse`, `sqlite3.{OperationalError,dbapi2}` |
+| [`otaku_service/vfs.py`](../service.otaku.rpdev/resources/lib/otaku_service/vfs.py) | 141 | 0 | 5 / 4 | `json`, `os`, `threading`, `xbmc`, `xbmcvfs` |
+| [`otaku_service/settings_proxy.py`](../service.otaku.rpdev/resources/lib/otaku_service/settings_proxy.py) | 899 | 7 | 91 / 73 | `json`, `os`, `time`, `xbmc`, `xbmcaddon`, `xbmcgui`, `xbmcvfs`, `otaku_service.{migration,safe_json}` |
+| [`otaku_service/http_client.py`](../service.otaku.rpdev/resources/lib/otaku_service/http_client.py) | 1,198 | 4 | 44 / 30 | `email.utils`, `gzip`, `http.{client,cookiejar}`, `io`, `json`, `os`, `random`, `re`, `socket`, `ssl`, `sys`, `threading`, `time`, `urllib.{error,parse,request,response}`, `xbmc`, `xbmcvfs`, `otaku_service.{safe_json,connectivity}` |
+| [`otaku_service/sync.py`](../service.otaku.rpdev/resources/lib/otaku_service/sync.py) | 524 | 0 | 25 / 4 | `gzip`, `hashlib`, `lzma`, `os`, `shutil`, `threading`, `time`, `xbmc`, `xbmcvfs`, `otaku_service.{http_client,safe_json,settings_proxy,sqlite_pool,vfs}` |
 | [`service.subtitles.otaku.rpdev/service.py`](../service.subtitles.otaku.rpdev/service.py) | 342 | 0 | 13 / 3 | `json`, `os`, `sys`, `threading`, `urllib.parse`, `typing.{Dict,Any,List,Optional}`, `xbmc`, `xbmcaddon`, `xbmcgui`, `xbmcplugin`, `xbmcvfs` |
 
 ---

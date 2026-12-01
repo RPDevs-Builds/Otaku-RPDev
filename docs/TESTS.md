@@ -97,10 +97,12 @@ Enforces invariants across all **4 add-ons** (`plugin.video.otaku.rpdev`, `servi
 
 ---
 
-### D. `service.otaku.rpdev` (Companion Background Service & Shared Leaf Module — `v1.2.1`, `10` `.py` files, `94` functions / `53` public)
+### D. `service.otaku.rpdev` (Companion Background Service & Shared Leaf Module — `v1.2.1`, `13` `.py` files, 10 AST-enforced leaves)
 
-- **Tracked Source Files (`10`)**: `service.otaku.rpdev/service.py` (`4` funcs), plus `service.otaku.rpdev/resources/lib/otaku_service/` (`__init__.py` [`0`], `daemon.py` [`32`], `sync.py` [`7`], `migration.py` [`6`], `metrics.py` [`2`], `safe_json.py` [`2`], `connectivity.py` [`18`], `circuit_breaker.py` [`14`], `sqlite_pool.py` [`9`]).
+- **Tracked Source Files (`13`)**: `service.otaku.rpdev/service.py`, plus `service.otaku.rpdev/resources/lib/otaku_service/` (`__init__.py`, `daemon.py`, and 10 AST-enforced zero-plugin/zero-3rd-party leaves: `migration.py`, `metrics.py`, `safe_json.py`, `connectivity.py`, `circuit_breaker.py`, `sqlite_pool.py`, `vfs.py`, `settings_proxy.py`, `http_client.py`, `sync.py`).
 - **Test Files**:
+  - `tests/unit/test_otaku_service_vfs_and_settings.py` (`10`): Leaf #7 `vfs.py` (`special://temp/` `xbmcvfs.rename`, `clean_art_dict`, error `.tmp` cleanup), Leaf #8 `settings_proxy.py` (`SERVICE/SUBTITLE_NATIVE_SETTING_IDS` XML parity, `state_host` proxy/cross-method patching, standalone router, 64 KB cap, `release_proxies()`), `sqlite_pool.verify_sqlite_integrity`, Leaf #10 `sync.py` standalone mode.
+  - `tests/unit/test_otaku_service_http_client.py` (`7`): Leaf #9 `http_client.py` (`PROTOCOL_TLS_CLIENT`, `float(timeout)`, `parse_retry_after()`, opt-in `retry_429` + `waitForAbort()` abort, SSRF scheme blocking, `client.request` verb dispatch continuity across all 6 verbs + `session_request` + `Session`).
   - `tests/unit/test_service_addon_split.py` (`19`): zero-plugin-import `migration.py`, `SERVICE_SETTING_IDS` (`30` keys) & `61`-setting `settings.xml` type parity, v1/v2 XML migration idempotency, plain-text v6.7.0+ disk readiness check, resilient settings proxy fallback, bidirectional `otaku.service_settings_epoch` invalidation, and `<2s` shutdown cleanup.
   - `tests/unit/test_subtitle_settings_split.py` (`9`): startup `migrate_subtitle_settings()` trigger and `Monitor.check_subtitle_settings_changed()` / `otaku.subtitle_settings_epoch` mtime/size watch.
   - `tests/unit/test_log_audit_fixes.py` (`16`): `_locate_otaku_plugin_path(require_registered=True)` 30s `AddonManager` upgrade wait and `daemon._shutdown_cleanup()` `control.release_kodi_proxies()` SWIG handle cleanup.

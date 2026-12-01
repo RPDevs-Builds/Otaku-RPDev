@@ -3688,39 +3688,7 @@ def remove_scrobble_retry(service_name, action, mal_id):
 #  SQLite Quick-Check Verification Helper (NF-05)
 # ═══════════════════════════════════════════════════════════════════════════
 
-def verify_sqlite_integrity(db_path, required_tables=('anime',)):
-    """Verify a candidate SQLite database file passes PRAGMA quick_check and contains required tables."""
-    if not db_path or not os.path.isfile(db_path):
-        return False, 'missing_file'
-    try:
-        with open(db_path, 'rb') as fp:
-            header = fp.read(16)
-        if not header.startswith(b'SQLite format 3\x00'):
-            return False, 'invalid_sqlite_header'
-        abs_path = os.path.abspath(db_path)
-        conn = dbapi2.connect(f"file:{abs_path}?mode=ro", uri=True, timeout=10.0)
-        try:
-            cur = conn.cursor()
-            cur.execute('PRAGMA quick_check(1)')
-            row = cur.fetchone()
-            if not row or str(row[0]).lower() != 'ok':
-                return False, f"quick_check_failed:{row[0] if row else 'empty'}"
-            if required_tables:
-                cur.execute("SELECT name FROM sqlite_master WHERE type='table'")
-                found = {r[0] for r in cur.fetchall() if r and r[0]}
-                for req in required_tables:
-                    if req not in found:
-                        return False, f"missing_table:{req}"
-                for req in required_tables:
-                    cur.execute(f"SELECT COUNT(*) FROM {req}")
-                    cnt = cur.fetchone()[0]
-                    if cnt <= 0:
-                        return False, f"empty_table:{req}"
-            return True, 'ok'
-        finally:
-            conn.close()
-    except Exception as e:
-        return False, f"sqlite_error:{e}"
+verify_sqlite_integrity = _sqlite_pool.verify_sqlite_integrity
 
 
 # ═══════════════════════════════════════════════════════════════════════════
