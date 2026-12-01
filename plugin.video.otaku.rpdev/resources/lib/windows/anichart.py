@@ -186,7 +186,7 @@ class Anichart(BaseWindow):
             if not i:
                 continue
 
-            menu_item = control.menuItem(label='%s' % i['release_title'])
+            menu_item = control.menuItem(label='%s' % i['release_title'], offscreen=True)
             for info in list(i.keys()):
                 try:
                     value = i[info]

@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 import random
 import weakref
 import xbmcgui
@@ -7,6 +8,9 @@ from resources.lib.ui import control, database
 # Session-based cache for artwork selections to avoid repeated random.choice() calls
 _artwork_cache = {}
 
+# Standard Kodi + Android TV back/cancel action IDs
+BACK_ACTION_IDS = (9, 10, 92, 216)
+
 
 def clear_artwork_cache():
     """Clear in-memory window artwork cache to release texture handles."""
@@ -14,11 +18,53 @@ def clear_artwork_cache():
     _artwork_cache.clear()
 
 
+@contextmanager
+def open_modal(dialog_cls, *args, **kwargs):
+    """Short-lived helper context manager ensuring modal WindowXML close() and del.
+
+    Use only in short helper functions that return immediately so the caller's
+    reference to *dlg* does not outlive the dialog. For long-lived playback loops
+    (e.g. WatchlistPlayer), use ``run_modal()`` instead.
+    """
+    dlg = dialog_cls(*args, **kwargs)
+    try:
+        yield dlg
+    finally:
+        try:
+            dlg.close()
+        except Exception:
+            pass
+        del dlg
+
+
+def run_modal(dialog_cls, *args, extractor=None, **kwargs):
+    """Instantiate, display via doModal(), extract result before close, and dispose C++ SWIG dialog.
+
+    Never exposes the WindowXMLDialog reference to the caller's frame (safe for
+    long-lived marathon playback loops per C-06 / SWIG teardown hygiene).
+    """
+    dlg = None
+    try:
+        dlg = dialog_cls(*args, **kwargs)
+        result = dlg.doModal()
+        if callable(extractor):
+            return extractor(dlg, result)
+        return result
+    finally:
+        if dlg is not None:
+            try:
+                dlg.close()
+            except Exception:
+                pass
+            del dlg
+
+
 class BaseWindow(xbmcgui.WindowXMLDialog):
     _active_windows = weakref.WeakSet()
+    BACK_ACTION_IDS = BACK_ACTION_IDS
 
-    def __init__(self, xml_file, location, actionArgs=None):
-        super().__init__(xml_file, location)
+    def __init__(self, xml_file, location, *args, actionArgs=None, **kwargs):
+        super().__init__(xml_file, location, *args, **kwargs)
         self._win_closed = False
         self.actionArgs = actionArgs
         try:
@@ -189,8 +235,95 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
         except Exception:
             pass
 
+    @classmethod
+    def is_back_action(cls, action_or_id, extra_ids=()):
+        """Return True when *action_or_id* represents a Back/Cancel/Previous-Menu action (incl. Android TV 216)."""
+        try:
+            action_id = action_or_id.getId() if hasattr(action_or_id, 'getId') else int(action_or_id)
+        except (TypeError, ValueError):
+            return False
+        nav_back = getattr(xbmcgui, 'ACTION_NAV_BACK', 92)
+        prev_menu = getattr(xbmcgui, 'ACTION_PREVIOUS_MENU', 10)
+        return action_id in cls.BACK_ACTION_IDS or action_id in (nav_back, prev_menu) or action_id in extra_ids
+
+    def update_list_in_place(self, list_control_or_id, items, binder_fn, item_factory=None, selected_idx=None, preserve_selection=True):
+        """Mutate an existing ControlList in place without calling reset() on populated rows.
+
+        Updates existing ListItems via ``getListItem(idx)``, appends missing items via
+        ``addItem()``, trims excess tail items via ``hasattr``-guarded ``removeItem(size - 1)``
+        (falling back to ``reset()`` only when shrinking a control without ``removeItem``),
+        and restores ``selectItem(pos)`` cleanly.
+        """
+        if isinstance(list_control_or_id, int):
+            try:
+                ctrl = self.getControl(list_control_or_id)
+            except Exception:
+                return False
+        else:
+            ctrl = list_control_or_id
+        if ctrl is None:
+            return False
+
+        if selected_idx is not None:
+            target_sel = selected_idx
+        elif preserve_selection:
+            try:
+                target_sel = ctrl.getSelectedPosition()
+            except Exception:
+                target_sel = 0
+        else:
+            target_sel = None
+
+        try:
+            current_len = ctrl.size()
+        except Exception:
+            current_len = 0
+
+        items_list = list(items or ())
+        target_len = len(items_list)
+
+        def _make_item(item, idx):
+            if callable(item_factory):
+                return item_factory(item, idx)
+            li = xbmcgui.ListItem(label='')
+            binder_fn(li, item, idx)
+            return li
+
+        if target_len < current_len:
+            if hasattr(ctrl, 'removeItem'):
+                while ctrl.size() > target_len:
+                    ctrl.removeItem(ctrl.size() - 1)
+                for idx, item in enumerate(items_list):
+                    li = ctrl.getListItem(idx)
+                    if li is not None:
+                        binder_fn(li, item, idx)
+            else:
+                ctrl.reset()
+                for idx, item in enumerate(items_list):
+                    ctrl.addItem(_make_item(item, idx))
+        else:
+            for idx, item in enumerate(items_list):
+                if idx < current_len:
+                    li = ctrl.getListItem(idx)
+                    if li is not None:
+                        binder_fn(li, item, idx)
+                else:
+                    ctrl.addItem(_make_item(item, idx))
+
+        if target_len > 0 and target_sel is not None:
+            clamped = max(0, min(target_len - 1, int(target_sel)))
+            try:
+                ctrl.selectItem(clamped)
+            except Exception:
+                pass
+        return True
+
     def close(self):
-        """Override close to ensure cleanup and avoid duplicate close calls."""
+        """Override close to ensure cleanup and avoid duplicate close calls.
+
+        Subclasses MUST NOT set ``self._win_closed = True`` prior to calling
+        ``self.close()`` (R-04 / R-56); let ``BaseWindow.close()`` own the flag.
+        """
         if getattr(self, '_win_closed', False):
             return
         self._win_closed = True
@@ -211,3 +344,6 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
                 except Exception:
                     pass
         cls._active_windows.clear()
+
+
+BaseWindowXML = BaseWindow

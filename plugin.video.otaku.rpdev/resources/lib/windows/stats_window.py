@@ -1,7 +1,7 @@
-import xbmcgui
+from resources.lib.windows.base_window import BaseWindow
 
 
-class StatsWindow(xbmcgui.WindowXMLDialog):
+class StatsWindow(BaseWindow):
     def __init__(self, xml_file, location, *, stats=None, heading=''):
         super().__init__(xml_file, location)
         self.stats = stats or {}
@@ -38,8 +38,7 @@ class StatsWindow(xbmcgui.WindowXMLDialog):
             self.setProperty(f'otaku.stats.score{i}.votes', f'({votes:,} votes)')
 
     def onAction(self, action):
-        action_id = action.getId()
-        if action_id in (9, 10, 92, 216, xbmcgui.ACTION_NAV_BACK, xbmcgui.ACTION_PREVIOUS_MENU):
+        if self.is_back_action(action):
             self.close()
 
     def onClick(self, control_id):

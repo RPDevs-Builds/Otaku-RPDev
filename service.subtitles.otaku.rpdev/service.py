@@ -180,14 +180,15 @@ def _build_download_url(result) -> str:
 
 
 def _emit_search_results(handle: int, results, subtitles_mod) -> int:
-    """Populate Kodi DialogSubtitles directory with ranked subtitle results."""
-    count = 0
+    """Populate Kodi DialogSubtitles directory with ranked subtitle results in a single batch."""
+    batch = []
     for result in results:
         li = create_subtitle_listitem(result, subtitles_mod)
         url = _build_download_url(result)
-        xbmcplugin.addDirectoryItem(handle=handle, url=url, listitem=li, isFolder=False)
-        count += 1
-    return count
+        batch.append((url, li, False))
+    if batch:
+        xbmcplugin.addDirectoryItems(handle, batch, len(batch))
+    return len(batch)
 
 
 def _nudge_hls_subtitle_render(delay_s: float = 0.35) -> None:

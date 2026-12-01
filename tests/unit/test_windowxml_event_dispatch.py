@@ -18,13 +18,21 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 import xbmcgui
+from kodi_profile import KodiProfile
 from resources.lib.ui import control
+from resources.lib.windows.base_window import BaseWindow, BaseWindowXML, BACK_ACTION_IDS, open_modal, run_modal
 from resources.lib.windows.anichart import Anichart
+from resources.lib.windows.anichart_window import AnichartWindow
 from resources.lib.windows.source_select import SourceSelect
 from resources.lib.windows.download_manager import DownloadManager
 from resources.lib.windows.playing_next import PlayingNext
 from resources.lib.windows.skip_intro import SkipIntro
 from resources.lib.windows.clear_cache import ClearCacheDialog
+from resources.lib.windows.settings_backup import SettingsBackupDialog
+from resources.lib.windows.stats_window import StatsWindow
+from resources.lib.windows.progress_dialog import Progress_dialog
+from resources.lib.windows.menu_order import MenuOrderDialog
+from resources.lib.windows.series_profile import SeriesProfileDialog
 from resources.lib.windows.textviewer import TextViewerXML
 from resources.lib.windows.still_watching import StillWatchingXML
 from resources.lib.windows.wlf_auth import WatchlistFlavorAuth
@@ -350,6 +358,157 @@ class TestWindowXMLEventDispatch(unittest.TestCase):
         self.assertEqual(len(dispatch_hits), 4)
         sleep_hits = _find_windowxml_sleep_or_unchecked_abort(bad_tree)
         self.assertEqual(len(sleep_hits), 2)
+
+    # ── Wave 1: BaseWindow Unification, Android TV 216, In-Place List & Modal Teardown ──
+
+    def test_base_window_inheritance_and_is_back_action_including_android_tv_216(self):
+        """Wave 1: all migrated dialogs inherit BaseWindow and recognize Android TV Back (216)."""
+        self.assertIs(BaseWindowXML, BaseWindow)
+        self.assertEqual(BACK_ACTION_IDS, (9, 10, 92, 216))
+        for cls in (
+            AnichartWindow, ClearCacheDialog, SettingsBackupDialog,
+            StatsWindow, TextViewerXML, Progress_dialog, MenuOrderDialog,
+            SeriesProfileDialog, DownloadManager,
+        ):
+            self.assertTrue(issubclass(cls, BaseWindow), f"{cls.__name__} must subclass BaseWindow")
+
+        # Happy + extra_ids + negative cases for is_back_action
+        for aid in (9, 10, 92, 216):
+            act = MagicMock()
+            act.getId.return_value = aid
+            self.assertTrue(BaseWindow.is_back_action(act))
+            self.assertTrue(BaseWindow.is_back_action(aid))
+        self.assertTrue(BaseWindow.is_back_action(110, extra_ids=(110,)))
+        self.assertFalse(BaseWindow.is_back_action(7))
+        self.assertFalse(BaseWindow.is_back_action(100))
+        self.assertFalse(BaseWindow.is_back_action('not_an_int'))
+        self.assertFalse(BaseWindow.is_back_action(None))
+
+        # ClearCacheDialog & SettingsBackupDialog now close on Action 216 (Android TV Back)
+        cc = ClearCacheDialog.__new__(ClearCacheDialog)
+        cc.selected = 'pending'
+        cc.list_control = None
+        cc._items_meta = []
+        cc.close = MagicMock()
+        act_216 = MagicMock()
+        act_216.getId.return_value = 216
+        cc.onAction(act_216)
+        self.assertEqual(cc.selected, 'cancel')
+        cc.close.assert_called_once()
+
+        sb = SettingsBackupDialog.__new__(SettingsBackupDialog)
+        sb.selected = 'pending'
+        sb.list_control = None
+        sb._items_meta = []
+        sb.close = MagicMock()
+        sb.onAction(act_216)
+        self.assertEqual(sb.selected, 'cancel')
+        sb.close.assert_called_once()
+
+    def test_base_window_update_list_in_place_grow_shrink_and_negative_control(self):
+        """Wave 1: update_list_in_place grows/updates/shrinks with zero .reset() and handles missing control."""
+        win = BaseWindow.__new__(BaseWindow)
+        ctrl = MockRemovableControlList()
+        win.getControl = MagicMock(return_value=ctrl)
+
+        def binder(li, item, idx):
+            li.setLabel(item['name'])
+            li.setProperty('idx', str(idx))
+
+        # Initial grow (3 items)
+        ok = win.update_list_in_place(ctrl, [{'name': 'A'}, {'name': 'B'}, {'name': 'C'}], binder)
+        self.assertTrue(ok)
+        self.assertEqual(ctrl.size(), 3)
+        self.assertFalse(ctrl.reset_called)
+
+        # Select index 2, then shrink to 2 items -> selection clamps to 1 without .reset()
+        ctrl.selectItem(2)
+        ok = win.update_list_in_place(ctrl, [{'name': 'A2'}, {'name': 'B2'}], binder)
+        self.assertTrue(ok)
+        self.assertEqual(ctrl.size(), 2)
+        self.assertFalse(ctrl.reset_called)
+        self.assertEqual(ctrl.getListItem(0).getLabel(), 'A2')
+        self.assertEqual(ctrl.getListItem(1).getLabel(), 'B2')
+        self.assertEqual(ctrl.getSelectedPosition(), 1)
+
+        # Shrink to empty list -> trims cleanly without .reset()
+        ok = win.update_list_in_place(ctrl, [], binder)
+        self.assertTrue(ok)
+        self.assertEqual(ctrl.size(), 0)
+        self.assertFalse(ctrl.reset_called)
+
+        # Negative: missing control / RuntimeError returns False cleanly
+        win.getControl = MagicMock(side_effect=RuntimeError('missing control'))
+        self.assertFalse(win.update_list_in_place(9999, [{'name': 'X'}], binder))
+        self.assertFalse(win.update_list_in_place(None, [{'name': 'X'}], binder))
+
+    def test_run_modal_and_open_modal_always_close_on_normal_and_exception_paths(self):
+        """Wave 1: run_modal and open_modal enforce close() in finally even when doModal raises."""
+        class _FakeDialog:
+            instances = []
+
+            def __init__(self, xml_file, location, fail=False, result_val='ok'):
+                self.xml_file = xml_file
+                self.location = location
+                self.fail = fail
+                self.selected = result_val
+                self.closed = False
+                self.modal_called = False
+                _FakeDialog.instances.append(self)
+
+            def doModal(self):
+                self.modal_called = True
+                if self.fail:
+                    raise RuntimeError('modal boom')
+                return 'modal_ret'
+
+            def close(self):
+                self.closed = True
+
+        # Happy path: run_modal returns doModal() return value or extractor(dlg)
+        ret = run_modal(_FakeDialog, 'a.xml', '/loc')
+        self.assertEqual(ret, 'modal_ret')
+        self.assertTrue(_FakeDialog.instances[-1].modal_called)
+        self.assertTrue(_FakeDialog.instances[-1].closed)
+
+        extracted = run_modal(_FakeDialog, 'b.xml', '/loc', extractor=lambda d, _r: d.selected, result_val='picked')
+        self.assertEqual(extracted, 'picked')
+        self.assertTrue(_FakeDialog.instances[-1].closed)
+
+        # Negative path: exception inside doModal still invokes close()
+        with self.assertRaises(RuntimeError):
+            run_modal(_FakeDialog, 'c.xml', '/loc', fail=True)
+        self.assertTrue(_FakeDialog.instances[-1].closed)
+
+        # open_modal context manager happy + exception teardown
+        with open_modal(_FakeDialog, 'd.xml', '/loc') as dlg:
+            self.assertIsInstance(dlg, _FakeDialog)
+        self.assertTrue(dlg.closed)
+
+        captured_err_dlg = []
+        with self.assertRaises(ValueError):
+            with open_modal(_FakeDialog, 'e.xml', '/loc') as dlg2:
+                captured_err_dlg.append(dlg2)
+                raise ValueError('caller error')
+        self.assertTrue(captured_err_dlg[0].closed)
+
+    def test_migrated_dialogs_track_and_cleanup_under_kodi22_strict_skin_profile(self):
+        """Wave 1: migrated BaseWindow subclasses register in _active_windows and honor R-56 close order."""
+        with KodiProfile('22', strict_skin_controls=True):
+            BaseWindow.cleanup_all()
+            dlg = ClearCacheDialog('clear_cache.xml', control.ADDON_PATH)
+            self.assertIn(dlg, BaseWindow._active_windows)
+            BaseWindow.cleanup_all()
+            self.assertEqual(len(BaseWindow._active_windows), 0)
+            self.assertTrue(dlg._win_closed)
+
+            # R-56 regression check on MenuOrderDialog: cancel_and_close must invoke super().close()
+            mo = MenuOrderDialog('menu_order.xml', control.ADDON_PATH)
+            with patch.object(xbmcgui.WindowXMLDialog, 'close', autospec=True) as mock_super_close:
+                mo.cancel_and_close()
+                mock_super_close.assert_called_once_with(mo)
+            self.assertTrue(mo._win_closed)
+            BaseWindow.cleanup_all()
 
 
 if __name__ == '__main__':

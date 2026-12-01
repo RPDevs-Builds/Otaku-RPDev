@@ -7,6 +7,7 @@
 
 import xbmcgui
 from resources.lib.ui import control, utils
+from resources.lib.windows.base_window import BaseWindow, run_modal
 
 # All 24 Home screen items with default order, string label ID, default enabled state, and icon
 DEFAULT_MENU_ITEMS = [
@@ -254,7 +255,7 @@ def move_item(items, from_idx, to_idx):
     return to_idx
 
 
-class MenuOrderDialog(xbmcgui.WindowXMLDialog):
+class MenuOrderDialog(BaseWindow):
     """
     Interactive full GUI Window for arranging item order and toggling visibility
     across all categories and sub-menus in Otaku.
@@ -268,7 +269,6 @@ class MenuOrderDialog(xbmcgui.WindowXMLDialog):
         self.list_control = None
         self.selected_index = 0
         self.modified = False
-        self._win_closed = False
 
     def onInit(self):
         control.closeBusyDialog()
@@ -306,7 +306,9 @@ class MenuOrderDialog(xbmcgui.WindowXMLDialog):
         icon_file = meta[1] if meta else 'tools.png'
         icon_path = utils._get_artwork_path(icon_file)
         li.setLabel(title)
-        li.setArt({'icon': icon_path, 'thumb': icon_path})
+        clean_art = control.clean_art_dict({'icon': icon_path, 'thumb': icon_path})
+        if clean_art:
+            li.setArt(clean_art)
         status_badge = self._format_status_badge(is_enabled)
         if is_main:
             status_text = control.lang(30690) if is_enabled else control.lang(30691)
@@ -329,28 +331,14 @@ class MenuOrderDialog(xbmcgui.WindowXMLDialog):
 
         meta_dict = self.menu_config['metadata']
         is_main = self.menu_config['is_main_home']
-        existing_size = 0
-        try:
-            existing_size = self.list_control.size()
-        except Exception:
-            existing_size = 0
-
-        if existing_size == len(self.ordered_ids) and existing_size > 0:
-            for idx, item_id in enumerate(self.ordered_ids):
-                li = self.list_control.getListItem(idx)
-                if li is not None:
-                    self._apply_listitem_props(li, item_id, meta_dict, is_main)
-        else:
-            self.list_control.reset()
-            for item_id in self.ordered_ids:
-                item = xbmcgui.ListItem(label=get_item_label(item_id, meta_dict))
-                self._apply_listitem_props(item, item_id, meta_dict, is_main)
-                self.list_control.addItem(item)
-
-        if len(self.ordered_ids) > 0:
-            target_idx = max(0, min(len(self.ordered_ids) - 1, selected_idx))
-            self.selected_index = target_idx
-            self.list_control.selectItem(target_idx)
+        target_idx = max(0, min(len(self.ordered_ids) - 1, selected_idx)) if self.ordered_ids else 0
+        self.selected_index = target_idx
+        self.update_list_in_place(
+            self.list_control,
+            self.ordered_ids,
+            lambda li, item_id, _idx: self._apply_listitem_props(li, item_id, meta_dict, is_main),
+            selected_idx=target_idx,
+        )
 
         if current_focus and current_focus != 1000:
             try:
@@ -457,23 +445,21 @@ class MenuOrderDialog(xbmcgui.WindowXMLDialog):
             self._populate_list(selected_idx=0)
 
     def save_and_close(self):
-        if self._win_closed:
+        if getattr(self, '_win_closed', False):
             return
-        self._win_closed = True
         self.modified = False
         save_menu_order(self.ordered_ids, self.enabled_set, self.menu_key)
         control.notify(control.ADDON_NAME, control.lang(30684))
         self.close()
 
     def cancel_and_close(self):
-        if self._win_closed:
+        if getattr(self, '_win_closed', False):
             return
         if self.modified:
             dialog_title = self.menu_config.get('title', control.lang(30404))
             if control.yesno_dialog(dialog_title, control.lang(30688)):
                 self.save_and_close()
                 return
-        self._win_closed = True
         self.close()
 
     def onClick(self, control_id):
@@ -500,8 +486,7 @@ class MenuOrderDialog(xbmcgui.WindowXMLDialog):
             self.cancel_and_close()
 
     def onAction(self, action):
-        action_id = action.getId() if hasattr(action, 'getId') else int(action)
-        if action_id in [9, 10, 92, 110, 216]:
+        if self.is_back_action(action, extra_ids=(110,)):
             # Back / ESC
             self.cancel_and_close()
 
@@ -510,12 +495,7 @@ def open_menu_order_dialog(menu_key='menu.mainmenu'):
     """
     Open the interactive Menu Order & Customization window for any category or sub-menu.
     """
-    window = None
     try:
-        window = MenuOrderDialog("menu_order.xml", control.ADDON_PATH, menu_key=menu_key)
-        window.doModal()
+        run_modal(MenuOrderDialog, "menu_order.xml", control.ADDON_PATH, menu_key=menu_key)
     except Exception as e:
         control.log(f"Error in open_menu_order_dialog({menu_key}): {e}", 'error')
-    finally:
-        if window:
-            del window

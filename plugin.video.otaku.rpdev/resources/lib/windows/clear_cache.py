@@ -11,16 +11,16 @@ Each option includes live descriptive explanations when highlighted.
 
 import xbmcgui
 from resources.lib.ui import control
+from resources.lib.windows.base_window import BaseWindow, run_modal
 
 
-class ClearCacheDialog(xbmcgui.WindowXMLDialog):
+class ClearCacheDialog(BaseWindow):
     """Modal dialog presenting cache clearing options with dynamic descriptions."""
 
     def __init__(self, xml_file, location):
         super().__init__(xml_file, location)
         self.selected = 'cancel'
         self.list_control = None
-        self._win_closed = False
 
         self._items_meta = [
             {
@@ -118,14 +118,12 @@ class ClearCacheDialog(xbmcgui.WindowXMLDialog):
 
     def onAction(self, action):
         """Handle keyboard/remote controller actions."""
-        action_id = action.getId()
-
-        # Back / Escape / Previous menu
-        if action_id in [9, 10, 92]:
+        if self.is_back_action(action):
             self.selected = 'cancel'
             self.close()
             return
 
+        action_id = action.getId()
         # Up, Down, Left, Right navigation: refresh description
         if action_id in [1, 2, 3, 4]:
             self._update_description()
@@ -152,13 +150,6 @@ class ClearCacheDialog(xbmcgui.WindowXMLDialog):
         super().doModal()
         return self.selected
 
-    def close(self):
-        """Close dialog safely."""
-        if getattr(self, '_win_closed', False):
-            return
-        self._win_closed = True
-        super().close()
-
 
 def show_clear_cache_dialog():
     """Display clear cache options dialog with fallback to select_dialog.
@@ -167,9 +158,7 @@ def show_clear_cache_dialog():
         str: 'providers', 'all', or 'cancel'
     """
     try:
-        dialog = ClearCacheDialog("clear_cache.xml", control.ADDON_PATH)
-        result = dialog.doModal()
-        del dialog
+        result = run_modal(ClearCacheDialog, "clear_cache.xml", control.ADDON_PATH)
         if result in ['providers', 'all', 'cancel']:
             return result
     except Exception as e:

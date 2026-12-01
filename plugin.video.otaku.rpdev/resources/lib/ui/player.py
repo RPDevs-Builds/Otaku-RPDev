@@ -12,104 +12,36 @@ Monitor          - Playback error detection with grace period
 
 import os
 import re
-import sqlite3
 import time
 import threading
-from pathlib import Path
 import xbmc
 import xbmcgui
 import xbmcvfs
 import service
 import json
 
-from resources.lib.ui import control, database, source_utils
+from resources.lib.ui import control, database, kodi_video_db, source_utils
 from resources.lib.endpoints import aniskip, anime_skip, introdb
 from resources.lib import indexers
 from resources.lib.pages import EMBED_SKIP_PREFIXES
+from resources.lib.windows.base_window import run_modal
 
 playList = control.playList
 player = xbmc.Player
 
-_KODI_VIDEO_DB_RE = re.compile(r'^MyVideos(\d+)\.db$', re.IGNORECASE)
-
-
-def _find_latest_kodi_video_db(db_dir=None):
-    """Return absolute path to the highest-numbered Kodi MyVideos<NNN>.db, or None."""
-    try:
-        target_dir = db_dir or xbmcvfs.translatePath('special://database/')
-    except Exception:
-        target_dir = ''
-    if not target_dir or not os.path.isdir(target_dir):
-        return None
-    best_num = -1
-    best_path = None
-    try:
-        for entry in os.listdir(target_dir):
-            m = _KODI_VIDEO_DB_RE.match(entry)
-            if not m:
-                continue
-            num = int(m.group(1))
-            full_path = os.path.join(target_dir, entry)
-            if num > best_num and os.path.isfile(full_path):
-                best_num = num
-                best_path = full_path
-    except OSError:
-        return None
-    return best_path
+_KODI_VIDEO_DB_RE = kodi_video_db.KODI_VIDEO_DB_RE
+_find_latest_kodi_video_db = kodi_video_db.find_kodi_video_db
 
 
 def _read_kodi_subtitle_delay_ms(candidate_paths, db_path=None):
     """Read Kodi's persisted per-file SubtitleDelay (ms) from MyVideos<NNN>.db via strictly
-    read-only SQLite URI (?mode=ro). Returns int ms or None if unavailable/unset."""
-    if not candidate_paths:
-        return None
-    norm_candidates = []
-    seen = set()
-    for raw in candidate_paths:
-        val = str(raw or '').strip()
-        if not val:
-            continue
-        for variant in (val, val.split('|', 1)[0].strip()):
-            if variant and variant not in seen:
-                seen.add(variant)
-                norm_candidates.append(variant)
-    if not norm_candidates:
-        return None
-
-    target_db = db_path or _find_latest_kodi_video_db()
-    if not target_db or not os.path.isfile(target_db):
-        return None
-
-    conn = None
-    try:
-        abs_db = os.path.abspath(target_db)
-        db_uri = f"{Path(abs_db).as_uri()}?mode=ro"
-        conn = sqlite3.connect(db_uri, uri=True, timeout=1.0)
-        cur = conn.cursor()
-        placeholders = ','.join('?' for _ in norm_candidates)
-        sql = (
-            "SELECT s.SubtitleDelay "
-            "FROM settings s "
-            "JOIN files f ON f.idFile = s.idFile "
-            "JOIN path p ON p.idPath = f.idPath "
-            f"WHERE (p.strPath || f.strFilename) IN ({placeholders}) "
-            f"   OR f.strFilename IN ({placeholders}) "
-            "ORDER BY s.idFile DESC "
-            "LIMIT 1"
-        )
-        row = cur.execute(sql, norm_candidates + norm_candidates).fetchone()
-        if row is None or row[0] is None:
-            return None
-        return int(round(float(row[0]) * 1000.0))
-    except Exception as e:
-        control.log(f"Player: Read-only MyVideos SubtitleDelay lookup failed: {e}", 'debug')
-        return None
-    finally:
-        if conn is not None:
-            try:
-                conn.close()
-            except Exception:
-                pass
+    read-only SQLite URI (?mode=ro). Delegates to kodi_video_db while honoring patches on
+    player._find_latest_kodi_video_db."""
+    return kodi_video_db.read_subtitle_delay_ms(
+        candidate_paths,
+        db_path=db_path,
+        find_db_fn=_find_latest_kodi_video_db,
+    )
 
 
 # ── Intelligent Subtitle Track Selection Heuristics ──────────────────────
@@ -1650,17 +1582,12 @@ class WatchlistPlayer(player):
                 control.log(f"Player: Triggering 'Still Watching?' safeguard (consecutive={consecutive}, limit={stillwatching_count})", 'info')
                 from resources.lib.windows.still_watching import StillWatchingXML
                 title = control.playerWindow.getProperty('item.info.tvshowtitle') or getattr(self, 'title', '')
-                dlg = None
-                try:
-                    dlg = StillWatchingXML('still_watching.xml', control.ADDON_PATH, actionArgs={'title': title})
-                    keep_watching = dlg.doModal()
-                finally:
-                    if dlg:
-                        try:
-                            dlg.close()
-                        except Exception:
-                            pass
-                        del dlg
+                keep_watching = run_modal(
+                    StillWatchingXML,
+                    'still_watching.xml',
+                    control.ADDON_PATH,
+                    actionArgs={'title': title},
+                )
                 if keep_watching:
                     control.log("Player: User confirmed 'Keep Watching' — resetting consecutive counter", 'info')
                     control.playerWindow.setProperty('otaku.consecutive_autoplay', '0')
@@ -2280,17 +2207,7 @@ class PlayerDialogs(xbmc.Player):
 
             # Call PlayingNext with the retrieved XML file
             if xml_file:
-                dlg = None
-                try:
-                    dlg = PlayingNext(xml_file, control.ADDON_PATH, actionArgs=args)
-                    dlg.doModal()
-                finally:
-                    if dlg:
-                        try:
-                            dlg.close()
-                        except Exception:
-                            pass
-                        del dlg
+                run_modal(PlayingNext, xml_file, control.ADDON_PATH, actionArgs=args)
         else:
             dialog_mapping = {
                 0: 'playing_next_default.xml',
@@ -2307,17 +2224,7 @@ class PlayerDialogs(xbmc.Player):
 
             # Call PlayingNext with the retrieved XML file
             if xml_file:
-                dlg = None
-                try:
-                    dlg = PlayingNext(xml_file, control.ADDON_PATH, actionArgs=args)
-                    dlg.doModal()
-                finally:
-                    if dlg:
-                        try:
-                            dlg.close()
-                        except Exception:
-                            pass
-                        del dlg
+                run_modal(PlayingNext, xml_file, control.ADDON_PATH, actionArgs=args)
 
     @staticmethod
     def show_skip_intro(skipintro_aniskip, skipintro_end, next_marker_end=None):
@@ -2344,17 +2251,7 @@ class PlayerDialogs(xbmc.Player):
 
         # Call SkipIntro with the retrieved XML file
         if xml_file:
-            dlg = None
-            try:
-                dlg = SkipIntro(xml_file, control.ADDON_PATH, actionArgs=args)
-                dlg.doModal()
-            finally:
-                if dlg:
-                    try:
-                        dlg.close()
-                    except Exception:
-                        pass
-                    del dlg
+            run_modal(SkipIntro, xml_file, control.ADDON_PATH, actionArgs=args)
 
     @staticmethod
     def _get_next_item_args():

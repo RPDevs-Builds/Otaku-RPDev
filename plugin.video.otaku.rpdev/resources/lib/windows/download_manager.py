@@ -80,37 +80,18 @@ class DownloadManager(BaseWindow):
         del monitor
 
     def populate_menu_items(self):
-        def create_menu_item(download_item):
+        def create_menu_item(download_item, _idx=0):
             new_item = xbmcgui.ListItem(label=f"{download_item['filename']}", offscreen=False)
             self.set_menu_item_properties(new_item, download_item)
             return new_item
 
-        curr_selected = self.display_list.getSelectedPosition() if self.display_list else 0
-        target_len = len(self.downloads)
-        current_len = self.display_list.size() if self.display_list else 0
-
-        if target_len < current_len:
-            if hasattr(self.display_list, 'removeItem'):
-                while self.display_list.size() > target_len:
-                    self.display_list.removeItem(self.display_list.size() - 1)
-                for idx, download in enumerate(self.downloads):
-                    menu_item = self.display_list.getListItem(idx)
-                    if menu_item is not None:
-                        self.set_menu_item_properties(menu_item, download)
-            else:
-                self.display_list.reset()
-                for download in self.downloads:
-                    self.display_list.addItem(create_menu_item(download))
-            if target_len > 0 and 0 <= curr_selected < target_len:
-                self.display_list.selectItem(curr_selected)
-        else:
-            for idx, download in enumerate(self.downloads):
-                if idx < current_len:
-                    menu_item = self.display_list.getListItem(idx)
-                    self.set_menu_item_properties(menu_item, download)
-                else:
-                    menu_item = create_menu_item(download)
-                    self.display_list.addItem(menu_item)
+        self.update_list_in_place(
+            self.display_list,
+            self.downloads,
+            lambda li, download, _idx: self.set_menu_item_properties(li, download),
+            item_factory=create_menu_item,
+            preserve_selection=True,
+        )
 
     @staticmethod
     def set_menu_item_properties(menu_item, download_info):

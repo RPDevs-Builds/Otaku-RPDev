@@ -8,7 +8,7 @@
 
 import xbmcgui
 from resources.lib.ui import control, database, source_utils
-from resources.lib.windows.base_window import BaseWindow
+from resources.lib.windows.base_window import BaseWindow, run_modal
 
 _AUDIO_CHOICES = [
     (None, 'Global Default'),
@@ -373,27 +373,14 @@ class SeriesProfileDialog(BaseWindow):
     def _populate_list(self, selected_idx=0):
         if self.list_control is None:
             return
-        try:
-            existing_size = self.list_control.size()
-        except Exception:
-            existing_size = 0
-
-        if existing_size == len(_FIELD_SPECS) and existing_size > 0:
-            for idx, spec in enumerate(_FIELD_SPECS):
-                li = self.list_control.getListItem(idx)
-                if li is not None:
-                    self._apply_listitem_props(li, spec)
-        else:
-            self.list_control.reset()
-            for spec in _FIELD_SPECS:
-                li = xbmcgui.ListItem(label=spec['title'])
-                self._apply_listitem_props(li, spec)
-                self.list_control.addItem(li)
-
-        if _FIELD_SPECS:
-            target = max(0, min(len(_FIELD_SPECS) - 1, selected_idx))
-            self.selected_index = target
-            self.list_control.selectItem(target)
+        target = max(0, min(len(_FIELD_SPECS) - 1, selected_idx)) if _FIELD_SPECS else 0
+        self.selected_index = target
+        self.update_list_in_place(
+            self.list_control,
+            _FIELD_SPECS,
+            lambda li, spec, _idx: self._apply_listitem_props(li, spec),
+            selected_idx=target,
+        )
 
     def _refresh_row_in_place(self, idx):
         self.modified = True
@@ -583,23 +570,13 @@ class SeriesProfileDialog(BaseWindow):
             self.cancel_and_close()
 
     def onAction(self, action):
-        action_id = action.getId() if hasattr(action, 'getId') else int(action)
-        if action_id in (9, 10, 92, 110, 216):
+        if self.is_back_action(action, extra_ids=(110,)):
             self.cancel_and_close()
 
 
 def open_series_profile_dialog(mal_id):
     """Open interactive Series Profile WindowXML editor cleanly under try...finally."""
-    dlg = None
     try:
-        dlg = SeriesProfileDialog('series_profile.xml', control.ADDON_PATH, mal_id=mal_id)
-        dlg.doModal()
+        run_modal(SeriesProfileDialog, 'series_profile.xml', control.ADDON_PATH, mal_id=mal_id)
     except Exception as e:
         control.log(f"SeriesProfileDialog error (MAL #{mal_id}): {e}", level='error')
-    finally:
-        if dlg is not None:
-            try:
-                dlg.close()
-            except Exception:
-                pass
-            del dlg

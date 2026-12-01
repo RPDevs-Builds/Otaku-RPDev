@@ -1,7 +1,7 @@
-from xbmcgui import WindowXMLDialog
+from resources.lib.windows.base_window import BaseWindow
 
 
-class TextViewerXML(WindowXMLDialog):
+class TextViewerXML(BaseWindow):
     def __init__(self, xmlFilename: str, scriptPath: str, *args, **kwargs):
         super().__init__(xmlFilename, scriptPath)
         self.heading = kwargs.get('heading')
@@ -32,16 +32,10 @@ class TextViewerXML(WindowXMLDialog):
         self.close()
 
     def onAction(self, action):
-        actionID = action.getId()
-
-        # Handle all back, previous menu, escape, stop, and select actions
-        # 9: ACTION_BACK (Android TV remote back button)
-        # 10: ACTION_PREVIOUS_MENU
-        # 13: ACTION_STOP
-        # 92: ACTION_NAV_BACK
-        # 110: ACTION_CONTEXT_MENU
-        # 216: KEY_ESC
-        if actionID in (9, 10, 13, 92, 110, 216):
+        # Handle all back, previous menu, escape, stop, and context-dismiss actions
+        # 9: ACTION_BACK, 10: ACTION_PREVIOUS_MENU, 13: ACTION_STOP,
+        # 92: ACTION_NAV_BACK, 110: ACTION_CONTEXT_MENU, 216: KEY_ESC
+        if self.is_back_action(action, extra_ids=(13, 110)):
             self.actioned = True
             self.close()
             return

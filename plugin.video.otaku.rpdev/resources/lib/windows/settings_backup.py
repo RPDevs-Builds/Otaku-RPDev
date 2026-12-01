@@ -12,9 +12,10 @@ Matches the layout and visual presentation of the Clear Cache window with live d
 
 import xbmcgui
 from resources.lib.ui import control
+from resources.lib.windows.base_window import BaseWindow, run_modal
 
 
-class SettingsBackupDialog(xbmcgui.WindowXMLDialog):
+class SettingsBackupDialog(BaseWindow):
     """Modal dialog presenting settings backup and restore options with dynamic descriptions."""
 
     def __init__(self, xml_file, location, mode='export'):
@@ -22,7 +23,6 @@ class SettingsBackupDialog(xbmcgui.WindowXMLDialog):
         self.mode = mode.lower() if mode in ('export', 'import') else 'export'
         self.selected = 'cancel'
         self.list_control = None
-        self._win_closed = False
 
         if self.mode == 'export':
             self.header = "Otaku - Export Settings Backup"
@@ -145,8 +145,7 @@ class SettingsBackupDialog(xbmcgui.WindowXMLDialog):
 
     def onAction(self, action):
         """Handle keyboard/remote controller actions."""
-        action_id = action.getId()
-        if action_id in [9, 10, 92]:
+        if self.is_back_action(action):
             self.selected = 'cancel'
             self.close()
 
@@ -172,13 +171,6 @@ class SettingsBackupDialog(xbmcgui.WindowXMLDialog):
         super().doModal()
         return self.selected
 
-    def close(self):
-        """Close dialog safely."""
-        if getattr(self, '_win_closed', False):
-            return
-        self._win_closed = True
-        super().close()
-
 
 def show_settings_backup_dialog(mode='export'):
     """Display settings backup/restore options dialog with fallback to select_dialog.
@@ -191,13 +183,9 @@ def show_settings_backup_dialog(mode='export'):
     """
     mode = mode.lower() if mode in ('export', 'import') else 'export'
     try:
-        dlg = SettingsBackupDialog("settings_backup.xml", control.ADDON_PATH, mode=mode)
-        try:
-            result = dlg.doModal()
-            if result in ['all', 'logins', 'settings', 'cancel']:
-                return result
-        finally:
-            del dlg
+        result = run_modal(SettingsBackupDialog, "settings_backup.xml", control.ADDON_PATH, mode=mode)
+        if result in ['all', 'logins', 'settings', 'cancel']:
+            return result
     except Exception as e:
         control.log(f"show_settings_backup_dialog skin dialog error: {e}, falling back to select_dialog", 'warning')
 

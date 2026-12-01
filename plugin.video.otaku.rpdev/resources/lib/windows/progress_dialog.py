@@ -1,7 +1,7 @@
-import xbmcgui
+from resources.lib.windows.base_window import BaseWindow
 
 
-class Progress_dialog(xbmcgui.WindowXMLDialog):
+class Progress_dialog(BaseWindow):
     def __init__(self, xml, path, *args, **kwargs):
         super().__init__(xml, path)
         config = kwargs.get('config', {})
@@ -27,9 +27,8 @@ class Progress_dialog(xbmcgui.WindowXMLDialog):
             pass
 
     def onAction(self, action):
-        actionID = action.getId()
-        if actionID in [9, 10, 92, 110, 216]:
-            # BACK / BACKSPACE / ESCAPE (including Android TV remote back action 9)
+        if self.is_back_action(action, extra_ids=(110,)):
+            # BACK / BACKSPACE / ESCAPE (including Android TV remote back action 9/216)
             self._cancelled = True
             self.close()
 
