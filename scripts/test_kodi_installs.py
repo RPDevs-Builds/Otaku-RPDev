@@ -1132,6 +1132,7 @@ def run_kodi_version_suite(ver, mode, fs_url, mock_server_url=None, skip_playbac
             ("anichart_modal", "airing_calendar", "anichart.xml"),
             ("textviewer_modal", "change_log", "textviewer.xml"),
             ("clear_cache_modal", "clear_cache", "clear_cache.xml"),
+            ("diagnostics_hub_modal", "diagnostics_hub", "diagnostics_hub.xml"),
             ("sort_select_modal", "sort_select", "sort_select.xml"),
             ("filter_select_modal", "source_filter", "filter_select.xml"),
             ("stats_window_modal", "anime_statistics/52991", "stats_window.xml"),

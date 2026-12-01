@@ -5,7 +5,7 @@ import os
 
 from resources.lib import MetaBrowser
 from resources.lib.ui import control, database, utils
-from resources.lib.ui.router import Route
+from resources.lib.ui.router import Route, multi_route
 
 __all__ = [
     'TOOLS_MENU',
@@ -297,7 +297,7 @@ def DOWNLOAD_MANAGER(payload, params):
         del dlg
 
 
-@Route('import_settings')
+@multi_route('import_settings', 'restore_settings')
 def IMPORT_SETTINGS(payload, params):
     from resources.lib.windows.settings_backup import show_settings_backup_dialog
     from resources.lib.ui import settings_manager
@@ -338,7 +338,7 @@ def IMPORT_SETTINGS(payload, params):
     return control.exit_code()
 
 
-@Route('export_settings')
+@multi_route('export_settings', 'backup_settings')
 def EXPORT_SETTINGS(payload, params):
     from resources.lib.windows.settings_backup import show_settings_backup_dialog
     from resources.lib.ui import settings_manager

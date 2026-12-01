@@ -67,6 +67,7 @@ from resources.lib.routes.tools_settings import (
     apply_torrent_providers_preset,
 )
 from resources.lib.routes.tools_diagnostics import (
+    DIAGNOSTICS_HUB,
     PROBE_SETTINGS,
     SYSTEM_HEALTH_DIAGNOSTICS,
     TOGGLE_HTTP2,

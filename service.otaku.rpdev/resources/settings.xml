@@ -154,6 +154,13 @@
         </category>
         <category id="Maintenance" label="30038" help="30039">
             <group id="1" label="30040">
+                <setting id="open_diagnostics_hub" type="action" label="30121" help="30122">
+                    <level>0</level>
+                    <data>RunPlugin(plugin://plugin.video.otaku.rpdev/diagnostics_hub?setting=true)</data>
+                    <control type="button" format="action">
+                        <close>true</close>
+                    </control>
+                </setting>
                 <setting id="database_stats" type="action" label="30041" help="30042">
                     <level>2</level>
                     <data>RunPlugin(plugin://plugin.video.otaku.rpdev/database_stats?setting=true)</data>

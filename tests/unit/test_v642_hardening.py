@@ -235,8 +235,18 @@ class TestV642Hardening(unittest.TestCase):
         self.assertFalse(drawn[0]['isfolder'])
 
         tool_urls = [u for _, u, _, _ in Main.get_menu_items('tools')]
-        for expected in ('source_filter', 'browse_year_season', 'watchlist_drift_auditor', 'watchlist_telemetry', 'scene_jump_guide', 'backup_settings'):
+        self.assertEqual(len(tool_urls), 12)
+        for expected in ('diagnostics_hub', 'setup_wizard', 'settings', 'source_filter', 'scene_jump_guide', 'my_cloud', 'download_manager'):
             self.assertIn(expected, tool_urls)
+        # Duplicate Browse by Year & Season removed from Tools (remains in Search)
+        self.assertNotIn('browse_year_season', tool_urls)
+        search_urls = [u for _, u, _, _ in Main.get_menu_items('search')]
+        self.assertIn('browse_year_season', search_urls)
+        # Legacy routes moved into Diagnostics Hub remain directly registered in router
+        from resources.lib.ui.router import ROUTES
+        registered = {r.path for r in ROUTES}
+        for moved in ('watchlist_drift_auditor', 'watchlist_telemetry', 'backup_settings', 'restore_settings', 'scraper_stats', 'database_stats'):
+            self.assertIn(moved, registered)
 
         with patch('xbmc.Player.isPlayingVideo', return_value=False), \
              patch.object(tools_routes.control, 'textviewer_dialog') as mock_tv, \

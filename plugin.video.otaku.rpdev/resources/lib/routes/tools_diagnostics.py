@@ -6,11 +6,12 @@ import time
 import xml.etree.ElementTree as ET
 
 from resources.lib.ui import control, database
-from resources.lib.ui.router import Route
+from resources.lib.ui.router import Route, multi_route
 
 __all__ = [
     'generate_diagnostics_report',
     'execute_system_repair',
+    'DIAGNOSTICS_HUB',
     'SYSTEM_HEALTH_DIAGNOSTICS',
     'TOGGLE_IPV6',
     'TOGGLE_HTTP2',
@@ -108,6 +109,7 @@ def generate_diagnostics_report():
         ('Search History', getattr(control, 'searchHistoryDB', None)),
         ('ID Mappings', getattr(control, 'mappingDB', None)),
         ('Correlated Metadata', getattr(control, 'metadataDB', None)),
+        ('Static Info Dictionary', getattr(control, 'infoDB', None)),
     ]
     for db_label, db_file in dbs:
         if not db_file or not os.path.exists(db_file):
@@ -170,15 +172,23 @@ def generate_diagnostics_report():
         'nyaa', 'animetosho', 'torrentio', 'nekobt', 'bitsearch', 'piratebay',
         'hianime', 'animepahe', 'anikoto', 'watchnixtoons2',
     ]
+    snap = circuit_breaker.get_snapshot() if hasattr(circuit_breaker, 'get_snapshot') else {}
     for sc in all_scrapers:
         tripped = circuit_breaker.is_tripped(sc)
         domain = domains.get_domain(sc) if hasattr(domains, 'get_domain') else 'default'
-        state = "OPEN (TRIPPED)" if tripped else "CLOSED (HEALTHY)"
+        sc_info = snap.get(sc) if isinstance(snap.get(sc), dict) else {}
+        rem = int(sc_info.get('remaining_s', 0) or 0)
+        state = f"OPEN ({rem}s)" if tripped and rem > 0 else ("OPEN (TRIPPED)" if tripped else "CLOSED (HEALTHY)")
         lines.append(f"  • {sc:<16}: {state:<16} | Mirror: {domain}")
+
+    failed_mirrors = domains.get_failed_mirrors() if hasattr(domains, 'get_failed_mirrors') else {}
+    if failed_mirrors:
+        lines.append("  • Mirror Cooldowns:")
+        for m_url, rem_s in sorted(failed_mirrors.items()):
+            lines.append(f"      - {m_url}: {rem_s}s remaining")
 
     lines.append("")
     lines.append("[6] Mid-Stream Failover & Debrid CDN Health")
-    snap = circuit_breaker.get_snapshot() if hasattr(circuit_breaker, 'get_snapshot') else {}
     debrid_entries = {
         k: v for k, v in snap.items()
         if isinstance(v, dict) and v.get('category') == 'debrid'
@@ -234,8 +244,26 @@ def execute_system_repair():
     )
 
 
+@multi_route('diagnostics_hub', 'diagnostics_hub/*')
+def DIAGNOSTICS_HUB(payload, params):
+    """Open the dedicated Settings-style Diagnostics, Health & Maintenance Center modal."""
+    from resources.lib.windows.diagnostics_hub import open_diagnostics_hub
+
+    params = params or {}
+    cat = (payload or '').strip('/').split('/')[0] if payload else ''
+    if not cat:
+        cat = str(params.get('category') or 'overview').strip()
+    open_diagnostics_hub(initial_category=cat)
+    return control.exit_code()
+
+
 @Route('system_health_diagnostics')
 def SYSTEM_HEALTH_DIAGNOSTICS(payload, params):
+    params = params or {}
+    if str(params.get('legacy', '')).lower() != 'true':
+        from resources.lib.windows.diagnostics_hub import open_diagnostics_hub
+        open_diagnostics_hub(initial_category='overview')
+        return control.exit_code()
     choice = control.select_dialog(
         f"{control.ADDON_NAME}: System Health & Diagnostics",
         [
@@ -248,6 +276,7 @@ def SYSTEM_HEALTH_DIAGNOSTICS(payload, params):
         control.textviewer_dialog('Otaku System Health & Diagnostics', report)
     elif choice == 1:
         execute_system_repair()
+    return control.exit_code()
 
 
 def _get_advancedsettings_status(element_name):
@@ -470,7 +499,10 @@ def UI_REVIEW_WINDOW(payload, params):
     """Debug route for headless UI/UX screenshot harness to render any custom WindowXML with mock data."""
     target = payload.strip('/')
     control.end_directory(succeeded=True, cacheToDisc=False)
-    if target == 'wlf_auth_anilist':
+    if target == 'diagnostics_hub':
+        from resources.lib.windows.diagnostics_hub import open_diagnostics_hub
+        open_diagnostics_hub(initial_category=str((params or {}).get('category') or 'overview'), ui_review=True)
+    elif target == 'wlf_auth_anilist':
         from resources.lib.windows import wlf_auth
         dlg = wlf_auth.WatchlistFlavorAuth('wlf_auth_anilist.xml', control.ADDON_PATH, flavor='anilist')
         try:

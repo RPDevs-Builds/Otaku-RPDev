@@ -268,7 +268,7 @@ class TestProjectStateAuditV626(unittest.TestCase):
     def test_dynamic_list_skins_omit_premature_defaultcontrol(self):
         """Dynamic list dialogs must omit <defaultcontrol>1000</defaultcontrol>; wlf_auth_mal group 2000 targets 1002."""
         skin_dir = os.path.join(conftest.ADDON_ROOT, 'resources', 'skins', 'Default', '1080i')
-        for xml_name in ('anichart.xml', 'clear_cache.xml', 'download_manager.xml', 'menu_order.xml', 'settings_backup.xml'):
+        for xml_name in ('anichart.xml', 'clear_cache.xml', 'diagnostics_hub.xml', 'download_manager.xml', 'menu_order.xml', 'settings_backup.xml'):
             root = ET.parse(os.path.join(skin_dir, xml_name)).getroot()
             self.assertIsNone(root.find('defaultcontrol'), f"{xml_name} should omit top-level <defaultcontrol>")
 

@@ -1,7 +1,27 @@
 ========================
+[B]OTAKU RPDEV v6.11.0[/B]
+Diagnostics Hub & Tools Overhaul
+========================
+
+v6.11.0 Highlights:
+  * New Diagnostics, Health & Maintenance Center: A dedicated
+    Settings-style 6-category modal (System Health, Scrapers &
+    Mirrors, Databases & Storage, Watchlist & Sync, Cache &
+    Cleanup, Backup & Reset) with live KPI tiles and instant
+    in-place refresh after every maintenance action.
+  * Real-Time Scraper Analytics Overhaul: Fixes circuit breaker
+    dashboard hydration, separates live scrape p50/p90 latency
+    and hit rates from cache hits, displays mirror cooldowns,
+    and expands DB stats & integrity checks to all 6 databases.
+  * Cleaner Tools Menu & Backup Fix: Slimmed Tools from 29 to
+    12 daily-use items (moved 17 maintenance tools to the Hub,
+    removed duplicate Browse by Year/Season) and fixed broken
+    backup_settings / restore_settings routes (service v1.3.4).
+
+--------------------------------
 [B]OTAKU RPDEV v6.10.3[/B]
 Widget Context & Update Fixes
-========================
+--------------------------------
 
 v6.10.3 Highlights:
   * Home Widget Context Menu Fix (context v1.0.51): Get Watch

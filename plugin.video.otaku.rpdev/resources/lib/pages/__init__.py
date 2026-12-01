@@ -341,6 +341,9 @@ class Sources(GetSources):
         if self.canceled or control.abort_requested():
             return
         t0 = time.perf_counter()
+        was_cache_hit = False
+        source_count = 0
+        worker_err = None
         try:
             import inspect
             mod, cache_key = _TORRENT_MODULES[provider]
@@ -361,14 +364,16 @@ class Sources(GetSources):
                     all_sources = database.get(get_sources, _scraper_cache_ttl(), *call_args, False, hints, key=cache_key)
                 else:
                     all_sources = database.get(get_sources, _scraper_cache_ttl(), *call_args, key=cache_key)
+                was_cache_hit = database.was_last_get_cache_hit()
             if self.canceled or control.abort_requested():
                 return
             if not all_sources:
                 all_sources = {'cached': [], 'uncached': []}
             cached_list = all_sources.get('cached', [])
             uncached_list = all_sources.get('uncached', [])
+            source_count = len(cached_list) + len(uncached_list)
             if cached_list or uncached_list:
-                circuit_breaker.record_success(provider)
+                circuit_breaker.record_success(provider, category='torrent')
             control.log(
                 f"{provider}: {len(cached_list)} cached, {len(uncached_list)} uncached torrent source(s)",
                 'info',
@@ -378,10 +383,18 @@ class Sources(GetSources):
                 self.torrentCacheSources += cached_list
                 self.torrentSources += cached_list + uncached_list
         except Exception as e:
-            circuit_breaker.record_failure(provider, exc=e)
+            worker_err = str(e)
+            circuit_breaker.record_failure(provider, category='torrent', exc=e)
             control.log(f"Error in torrent worker '{provider}': {e}", 'error')
         finally:
-            database.record_provider_latency(provider, time.perf_counter() - t0)
+            database.record_provider_scrape_event(
+                provider,
+                time.perf_counter() - t0,
+                cache_hit=was_cache_hit,
+                source_count=source_count,
+                error=worker_err,
+                category='torrent',
+            )
             with self._results_lock:
                 if provider in self.remainingProviders:
                     self.remainingProviders.remove(provider)
@@ -390,6 +403,9 @@ class Sources(GetSources):
         if self.canceled or control.abort_requested():
             return
         t0 = time.perf_counter()
+        was_cache_hit = False
+        source_count = 0
+        worker_err = None
         try:
             import inspect
             mod, cache_key, _, merge_mode = _HOSTER_MODULES[hoster]
@@ -410,12 +426,14 @@ class Sources(GetSources):
                     all_sources = database.get(get_sources, _scraper_cache_ttl(), *call_args, False, hints, key=cache_key)
                 else:
                     all_sources = database.get(get_sources, _scraper_cache_ttl(), *call_args, key=cache_key)
+                was_cache_hit = database.was_last_get_cache_hit()
             if self.canceled or control.abort_requested():
                 return
             if not all_sources:
                 all_sources = {'cached': [], 'uncached': []}
+            source_count = len(all_sources.get('cached', [])) + len(all_sources.get('uncached', []))
             if all_sources.get('cached') or all_sources.get('uncached'):
-                circuit_breaker.record_success(hoster)
+                circuit_breaker.record_success(hoster, category='hoster')
             with self._results_lock:
                 if merge_mode == 'cached_only':
                     self.hosterSources += all_sources.get('cached', [])
@@ -424,11 +442,19 @@ class Sources(GetSources):
                     self.torrentCacheSources += all_sources.get('cached', [])
                     self.torrentSources += all_sources.get('cached', []) + all_sources.get('uncached', [])
         except Exception as e:
+            worker_err = str(e)
             status_code = getattr(e, 'code', None) or getattr(getattr(e, 'response', None), 'status_code', None)
-            circuit_breaker.record_failure(hoster, status_code=status_code, exc=e)
+            circuit_breaker.record_failure(hoster, category='hoster', status_code=status_code, exc=e)
             control.log(f"Error in hoster worker '{hoster}': {e}", 'error')
         finally:
-            database.record_provider_latency(hoster, time.perf_counter() - t0)
+            database.record_provider_scrape_event(
+                hoster,
+                time.perf_counter() - t0,
+                cache_hit=was_cache_hit,
+                source_count=source_count,
+                error=worker_err,
+                category='hoster',
+            )
             with self._results_lock:
                 if hoster in self.remainingProviders:
                     self.remainingProviders.remove(hoster)
@@ -437,6 +463,9 @@ class Sources(GetSources):
         if self.canceled or control.abort_requested():
             return
         t0 = time.perf_counter()
+        was_cache_hit = False
+        source_count = 0
+        worker_err = None
         try:
             get_sources = mod.Sources().get_sources
             if needs_media_type:
@@ -444,17 +473,20 @@ class Sources(GetSources):
                     src = get_sources(mal_id, episode, media_type)
                 else:
                     src = database.get(get_sources, _scraper_cache_ttl(), mal_id, episode, media_type, key=cache_key)
+                    was_cache_hit = database.was_last_get_cache_hit()
             else:
                 if rescrape:
                     src = get_sources(mal_id, episode)
                 else:
                     src = database.get(get_sources, _scraper_cache_ttl(), mal_id, episode, key=cache_key)
+                    was_cache_hit = database.was_last_get_cache_hit()
             if control.abort_requested():
                 return
             if not src:
                 src = []
             else:
-                circuit_breaker.record_success(pid)
+                source_count = len(src)
+                circuit_breaker.record_success(pid, category='embed')
             if self.canceled:
                 if src and mal_id is not None and episode is not None:
                     try:
@@ -472,11 +504,19 @@ class Sources(GetSources):
             if skip_prefix:
                 self._apply_embed_skip(skip_prefix, src)
         except Exception as e:
+            worker_err = str(e)
             status_code = getattr(e, 'code', None) or getattr(getattr(e, 'response', None), 'status_code', None)
-            circuit_breaker.record_failure(pid, status_code=status_code, exc=e)
+            circuit_breaker.record_failure(pid, category='embed', status_code=status_code, exc=e)
             control.log(f"Error in embed worker '{pid}': {e}", 'error')
         finally:
-            database.record_provider_latency(pid, time.perf_counter() - t0)
+            database.record_provider_scrape_event(
+                pid,
+                time.perf_counter() - t0,
+                cache_hit=was_cache_hit,
+                source_count=source_count,
+                error=worker_err,
+                category='embed',
+            )
             with self._results_lock:
                 if pid in self.remainingProviders:
                     self.remainingProviders.remove(pid)

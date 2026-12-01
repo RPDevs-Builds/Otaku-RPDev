@@ -33,6 +33,7 @@ if __name__ == "__main__":
             'open_settings', 'open_service_settings', 'open_subtitle_service_settings',
             'open_subtitle_settings', 'set_kodi_subtitle_service',
             'clear_cache', 'clear_history', 'change_log', 'instructions',
+            'diagnostics_hub', 'system_health_diagnostics', 'backup_settings', 'restore_settings',
             'webpdb_trace', 'set_settings', 'probe_settings', 'setup_wizard', 'menu_order',
             'series_profile', 'manual_subtitles', 'scene_markers', 'watchlist_drift_audit',
             'source_filter', 'wlf_auth', 'play', 'play_movie', 'play_latest',

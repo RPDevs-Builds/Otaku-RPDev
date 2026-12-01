@@ -270,6 +270,17 @@ def mark_mirror_failure(url, cooldown=None):
     control.log(f"Domains: marked mirror {url_norm} as failing (cooldown {int(ttl)}s)", 'debug')
 
 
+def get_failed_mirrors():
+    """Return dict of {mirror_url: remaining_cooldown_seconds} hydrated from Window(10000)."""
+    now = time.time()
+    failed = _load_failed_mirrors()
+    return {
+        url: max(0, int(exp - now))
+        for url, exp in sorted(failed.items())
+        if isinstance(exp, (int, float)) and exp > now
+    }
+
+
 def is_mirror_healthy(url):
     """Check if a mirror/host URL is healthy (not currently in failure cooldown)."""
     if not url:

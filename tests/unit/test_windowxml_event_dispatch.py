@@ -28,6 +28,7 @@ from resources.lib.windows.download_manager import DownloadManager
 from resources.lib.windows.playing_next import PlayingNext
 from resources.lib.windows.skip_intro import SkipIntro
 from resources.lib.windows.clear_cache import ClearCacheDialog
+from resources.lib.windows.diagnostics_hub import DiagnosticsHubDialog
 from resources.lib.windows.settings_backup import SettingsBackupDialog
 from resources.lib.windows.stats_window import StatsWindow
 from resources.lib.windows.progress_dialog import Progress_dialog
@@ -366,7 +367,7 @@ class TestWindowXMLEventDispatch(unittest.TestCase):
         self.assertIs(BaseWindowXML, BaseWindow)
         self.assertEqual(BACK_ACTION_IDS, (9, 10, 92, 216))
         for cls in (
-            AnichartWindow, ClearCacheDialog, SettingsBackupDialog,
+            AnichartWindow, ClearCacheDialog, DiagnosticsHubDialog, SettingsBackupDialog,
             StatsWindow, TextViewerXML, Progress_dialog, MenuOrderDialog,
             SeriesProfileDialog, DownloadManager,
         ):

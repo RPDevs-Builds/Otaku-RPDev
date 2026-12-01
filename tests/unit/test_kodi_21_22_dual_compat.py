@@ -444,7 +444,7 @@ class TestSkinControlValidationAcrossAllXMLs(unittest.TestCase):
 
     def test_all_40_skin_templates_controls_and_types(self):
         xml_files = glob.glob(os.path.join(SKINS_1080I_DIR, '*.xml'))
-        self.assertEqual(len(xml_files), 42, "Expected exactly 42 skin XML templates")
+        self.assertEqual(len(xml_files), 43, "Expected exactly 43 skin XML templates")
         for xml_path in xml_files:
             fname = os.path.basename(xml_path)
             controls = parse_skin_xml(fname)

@@ -1,3 +1,7 @@
+Changelog v1.3.4 (2026-12-01):
+- Diagnostics, Health & Maintenance Center Settings Shortcut:
+  - Added `open_diagnostics_hub` action at the top of the `Maintenance` category in `resources/settings.xml` (strings `#30121`–`#30122`) to launch the dedicated 6-category `Diagnostics, Health & Maintenance Center` modal while keeping all existing individual maintenance action buttons intact.
+
 Changelog v1.3.3 (2026-12-01):
 - Mid-Upgrade Plugin Swap Import-Race Guard:
   - Made `_AddonProxy.getSetting()` and `_AddonProxy.setSetting()` in `otaku_service/settings_proxy.py` fail soft during transient Kodi `AddonManager` add-on swaps instead of raising unhandled `RuntimeError`.
