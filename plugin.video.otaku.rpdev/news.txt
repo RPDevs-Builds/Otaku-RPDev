@@ -1,7 +1,25 @@
 ========================
+[B]OTAKU RPDEV v6.10.0[/B]
+Core Architecture Refactor
+========================
+
+v6.10.0 Highlights:
+  * Kodi UI & SWIG Hardening: Unified BaseWindow across all
+    dialogs with Android TV Back (216) support, in-place list
+    updates, offscreen ListItems, and batched directory adds.
+  * Shared Service Leaf Infrastructure (service v1.3.0):
+    Extracted VFS atomic writes, 3-way settings proxies, TLS
+    HTTP transport, and standalone DB sync into zero-plugin
+    leaves inside service.otaku.rpdev.
+  * Modular Core Facades & Router Guard: Decomposed control,
+    player, and tools routes into clean domain modules with
+    idempotent duplicate-route protection and 100% module
+    coverage across 170 files (1,387+ main + 140 E2E tests).
+
+--------------------------------
 [B]OTAKU RPDEV v6.9.7[/B]
 Docs & Quad-Addon Parity
-========================
+--------------------------------
 
 v6.9.7 Highlights:
   * Comprehensive Documentation Sync: Updated README.md, user

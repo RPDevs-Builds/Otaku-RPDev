@@ -1,3 +1,10 @@
+Changelog v1.3.0 (2026-12-01):
+- Completed Shared Leaf Infrastructure (Leaves #7-#10, Zero-Plugin & Zero-3rd-Party Isolation):
+  - Added `otaku_service/vfs.py` (Leaf #7: dual-URI `special://temp/` `atomic_write_text`, `atomic_write_json`, `atomic_write_bytes`, `clean_art_dict`).
+  - Added `otaku_service/settings_proxy.py` (Leaf #8: 6 session-cached Kodi SWIG proxies, `SERVICE_NATIVE_SETTING_IDS`/`SUBTITLE_NATIVE_SETTING_IDS`, 3-way `SettingsRouter` with full `state_host` resolution, `release_proxies()`).
+  - Added `otaku_service/http_client.py` (Leaf #9: `PROTOCOL_TLS_CLIENT` transport core, `float(timeout)`, `parse_retry_after()`, opt-in `retry_429`, standalone `ConnectivityGate`, `configure_hooks()`).
+  - Decoupled `otaku_service/sync.py` (Leaf #10) via `configure_hooks(...)` with standalone `xbmcvfs` / `http_client` / `sqlite_pool` / `vfs` fallbacks, eliminating its transitive plugin import closure, and moved `verify_sqlite_integrity()` into `otaku_service/sqlite_pool.py`.
+
 Changelog v1.2.1 (2026-11-27):
 - Upgrade-Time Registration Guard & Clean SWIG Shutdown:
   - Updated `_locate_otaku_plugin_path(require_registered=True)` in `service.py` so startup waits until `xbmcaddon.Addon('plugin.video.otaku.rpdev')` succeeds in Kodi's `AddonManager`, preventing `Unknown addon id` exceptions during simultaneous upgrades.
