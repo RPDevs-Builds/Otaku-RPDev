@@ -4,24 +4,19 @@ import threading
 
 from functools import partial
 from bs4 import BeautifulSoup
-from resources.lib.ui.BrowserBase import BrowserBase
+from resources.lib.pages.torrent_base import TorrentScraperBase
 from resources.lib.ui import database, source_utils, client, control, utils, domains
 from resources.lib.debrid import Debrid
 from resources.lib.endpoints import anidb
 
 
-class Sources(BrowserBase):
+class Sources(TorrentScraperBase):
     _DIRECT_URL = 'https://animetosho.net/'
     _ALT_URL = 'https://animetosho-net.translate.goog/?_x_tr_sl=es&_x_tr_tl=en&_x_tr_hl=en'
     _BASE_URL = domains.get_domain('animetosho', _DIRECT_URL)
 
     def __init__(self):
-        self._BASE_URL = domains.get_domain('animetosho', self._BASE_URL) or self._DIRECT_URL
-        self._host_lock = threading.Lock()
-        self._active_base_url = self._BASE_URL
-        self._fallback_base_url = self._DIRECT_URL if 'translate.goog' in self._BASE_URL else self._ALT_URL
-        self._fallback_logged = False
-        self._both_failed_logged = False
+        self._init_sticky_hosts('animetosho', self._DIRECT_URL, self._ALT_URL)
         self.sources = []
         self.cached = []
         self.uncached = []
@@ -34,10 +29,6 @@ class Sources(BrowserBase):
 
     def _fetch_search_content(self, params):
         """Fetch AnimeTosho search page with automatic direct <-> alt proxy fallback and diagnostics."""
-        with self._host_lock:
-            primary_base = self._active_base_url
-            fallback_base = self._fallback_base_url
-
         def _try_host(base_url):
             url = domains.join_url(base_url, 'search')
             resp = client.get(url, params=params)
@@ -53,38 +44,7 @@ class Sources(BrowserBase):
                 return None, f'missing_content(len={len(html)})'
             return content_div, 'ok'
 
-        content_div, primary_reason = _try_host(primary_base)
-        if content_div is not None:
-            return content_div
-
-        if fallback_base and fallback_base != primary_base:
-            with self._host_lock:
-                should_log = not self._fallback_logged
-                if should_log:
-                    self._fallback_logged = True
-            if should_log:
-                control.log(
-                    f"AnimeTosho: primary host {primary_base} failed ({primary_reason}); trying fallback {fallback_base}",
-                    'warning',
-                )
-            fb_div, fb_reason = _try_host(fallback_base)
-            if fb_div is not None:
-                with self._host_lock:
-                    if self._active_base_url == primary_base:
-                        self._active_base_url = fallback_base
-                        self._fallback_base_url = primary_base
-                        control.log(f"AnimeTosho: switched active host to {fallback_base}", 'info')
-                return fb_div
-            with self._host_lock:
-                should_log_both = not self._both_failed_logged
-                if should_log_both:
-                    self._both_failed_logged = True
-            if should_log_both:
-                control.log(
-                    f"AnimeTosho: both primary ({primary_reason}) and fallback ({fb_reason}) hosts failed",
-                    'warning',
-                )
-        return None
+        return self._fetch_with_sticky_fallback('AnimeTosho', _try_host)
 
     def get_sources(self, show, mal_id, episode, status, media_type, season=None, part=None, rescrape=False, hints=None):
         self.show = show
@@ -381,21 +341,18 @@ class Sources(BrowserBase):
 
     def process_animetosho_episodes(self, url, params, mal_id, episode, season, part, show=None, is_show_pack=False):
         filtered_list = self._fetch_and_filter_episodes(params, mal_id, episode, season, part, show=show)
-        if not filtered_list:
-            return []
-        cache_list, uncashed_list_ = Debrid().torrentCacheCheck(filtered_list, mal_id=mal_id, episode=episode, media_type='episode', rescrape=self.rescrape)
-        cache_list = sorted(cache_list, key=lambda k: k['downloads'], reverse=True)
-
-        uncashed_list = [i for i in uncashed_list_ if i['seeders'] != 0]
-        uncashed_list = sorted(uncashed_list, key=lambda k: k['seeders'], reverse=True)
-
-        # Parse sources in parallel for faster processing
-        mapfunc = partial(self.parse_animetosho_view, episode=episode, is_show_pack=is_show_pack)
-        all_results = utils.parallel_process(cache_list, mapfunc) if cache_list else []
-        if control.getBool('show.uncached') and uncashed_list:
-            mapfunc2 = partial(self.parse_animetosho_view, episode=episode, cached=False, is_show_pack=is_show_pack)
-            all_results += utils.parallel_process(uncashed_list, mapfunc2)
-        return all_results
+        return self._check_debrid_cache_and_build(
+            filtered_list,
+            episode,
+            self.parse_animetosho_view,
+            mal_id=mal_id,
+            media_type='episode',
+            debrid_cls=Debrid,
+            cache_sort_key='downloads',
+            uncached_nonzero_only=True,
+            is_show_pack=is_show_pack,
+            pass_show_pack=True,
+        )
 
     def process_animetosho_movie(self, url, params, mal_id):
         content_div = self._fetch_search_content(params)
@@ -407,74 +364,25 @@ class Sources(BrowserBase):
 
         # For movies we don't filter by season/episode
         filtered_list = source_utils.filter_sources('animetosho', list_, mal_id)
-        cache_list, uncashed_list_ = Debrid().torrentCacheCheck(filtered_list, mal_id=mal_id, episode='1', media_type='movie', rescrape=self.rescrape)
-        cache_list = sorted(cache_list, key=lambda k: k['downloads'], reverse=True)
-        uncashed_list = sorted([i for i in uncashed_list_ if i['seeders'] != 0], key=lambda k: k['seeders'], reverse=True)
-
-        # Parse sources in parallel for faster processing
-        mapfunc = partial(self.parse_animetosho_view, episode="1")
-        all_results = utils.parallel_process(cache_list, mapfunc) if cache_list else []
-        if control.getBool('show.uncached') and uncashed_list:
-            mapfunc2 = partial(self.parse_animetosho_view, episode="1", cached=False)
-            all_results += utils.parallel_process(uncashed_list, mapfunc2)
-        return all_results
+        return self._check_debrid_cache_and_build(
+            filtered_list,
+            '1',
+            self.parse_animetosho_view,
+            mal_id=mal_id,
+            media_type='movie',
+            debrid_cls=Debrid,
+            cache_sort_key='downloads',
+            uncached_nonzero_only=True,
+        )
 
     @staticmethod
     def parse_animetosho_view(res, episode, cached=True, is_show_pack=False):
-        source = {
-            'release_title': res['name'],
-            'hash': res['hash'],
-            'type': 'torrent',
-            'quality': source_utils.getQuality(res['name']),
-            'debrid_provider': res.get('debrid_provider'),
-            'provider': 'animetosho',
-            'episode_re': episode,
-            'size': res['size'],
-            'info': source_utils.get_release_info(res),
-            'byte_size': 0,
-            'lang': source_utils.getAudio_lang(res['name']),
-            'channel': source_utils.getAudio_channel(res['name']),
-            'sub': source_utils.getSubtitle_lang(res['name']),
-            'cached': cached,
-            'seeders': res['seeders'],
-        }
-
-        match = re.match(r'([\d.]+)\s*(\w+)', res['size'])
-        if match:
-            try:
-                source['byte_size'] = source_utils.convert_to_bytes(float(match.group(1)), match.group(2))
-            except (ValueError, KeyError):
-                pass
-        if not cached:
-            source['magnet'] = res['magnet']
-            source['type'] += ' (uncached)'
-
-        source_utils.is_season_pack(source, is_show_pack=is_show_pack)
-
-        return source
-
-    def append_cache_uncached_noduplicates(self):
-        # Keep one source per (hash, debrid_provider) so multiple providers can show for the same torrent
-        unique = {}
-        for source in self.sources:
-            key = (source.get('hash'), source.get('debrid_provider'))
-            if not key[0]:
-                continue
-            if key in unique:
-                current = unique[key]
-                # Compare seeders first; if equal, compare byte_size
-                if source.get('seeders', -1) > current.get('seeders', -1):
-                    unique[key] = source
-                elif (source.get('seeders', -1) == current.get('seeders', -1)
-                      and source.get('byte_size', 0) > current.get('byte_size', 0)):
-                    unique[key] = source
-            else:
-                unique[key] = source
-
-        self.cached = []
-        self.uncached = []
-        for source in unique.values():
-            if source['cached']:
-                self.cached.append(source)
-            else:
-                self.uncached.append(source)
+        return TorrentScraperBase.build_torrent_source(
+            res,
+            episode,
+            'animetosho',
+            cached=cached,
+            is_show_pack=is_show_pack,
+            use_release_info=True,
+            parse_size_str=True,
+        )

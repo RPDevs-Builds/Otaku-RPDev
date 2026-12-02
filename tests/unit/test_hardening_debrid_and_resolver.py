@@ -40,6 +40,12 @@ def _mock_resp(status_code=200, json_val=None, headers=None, text='', ok=None):
 
 
 class TestDebridNegativePaths(unittest.TestCase):
+    def tearDown(self):
+        for key in ('realdebrid.token', 'realdebrid.refresh', 'debridlink.token', 'debridlink.refresh'):
+            control.setSetting(key, '')
+        control.setInt('realdebrid.expiry', 0)
+        control.setInt('debridlink.expiry', 0)
+
     def test_premiumize_429_caps_retry_after_and_aborts_on_shutdown(self):
         pm = Premiumize()
         r429 = _mock_resp(429, headers={'Retry-After': '999'})

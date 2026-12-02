@@ -4,11 +4,11 @@ import urllib.parse
 from functools import partial
 
 from resources.lib.debrid import Debrid
+from resources.lib.pages.torrent_base import TorrentScraperBase
 from resources.lib.ui import database, source_utils, control, client, utils, domains
-from resources.lib.ui.BrowserBase import BrowserBase
 
 
-class Sources(BrowserBase):
+class Sources(TorrentScraperBase):
     _BASE_URL = domains.get_domain('piratebay', 'https://apibay.org')
 
     def __init__(self):
@@ -17,11 +17,6 @@ class Sources(BrowserBase):
         self.uncached = []
         self.sources = []
         self.rescrape = False
-
-    @staticmethod
-    def _parse_titles(query):
-        """Extract individual titles from the '(Title1)|(Title2)' format."""
-        return source_utils.parse_query_titles(query)
 
     def get_sources(self, query, mal_id, episode, status, media_type, season=None, part=None, rescrape=False):
         self._BASE_URL = domains.get_domain('piratebay', 'https://apibay.org')
@@ -95,32 +90,18 @@ class Sources(BrowserBase):
                 return []
 
         all_search_results = utils.parallel_process(search_tasks, run_search) if search_tasks else []
-
-        seen_hashes = set()
-        combined = []
-        for torrents in all_search_results:
-            for t in torrents:
-                h = t.get('hash', '').lower()
-                if h and h not in seen_hashes:
-                    t['hash'] = h
-                    seen_hashes.add(h)
-                    combined.append(t)
-
-        if not combined:
-            return []
-
-        cache_list, uncached_list_ = Debrid().torrentCacheCheck(combined, mal_id=mal_id, episode=episode_zfill, media_type=self.media_type, rescrape=self.rescrape)
-        cache_list = sorted(cache_list, key=lambda k: k.get('seeders', 0), reverse=True)
-        uncached_list = [i for i in uncached_list_ if i.get('seeders', 0) > 0]
-        uncached_list = sorted(uncached_list, key=lambda k: k.get('seeders', 0), reverse=True)
-
-        mapfunc = partial(self.parse_piratebay_view, episode=episode_zfill, is_show_pack=True)
-        piratebay_sources = utils.parallel_process(cache_list, mapfunc) if cache_list else []
-
-        if uncached_list and control.getBool('show.uncached'):
-            mapfunc2 = partial(self.parse_piratebay_view, episode=episode_zfill, cached=False, is_show_pack=True)
-            piratebay_sources += utils.parallel_process(uncached_list, mapfunc2)
-
+        combined = self._dedup_torrents_by_hash(all_search_results)
+        piratebay_sources = self._check_debrid_cache_and_build(
+            combined,
+            episode_zfill,
+            self.parse_piratebay_view,
+            mal_id=mal_id,
+            media_type=self.media_type,
+            debrid_cls=Debrid,
+            cache_sort_key='seeders',
+            is_show_pack=True,
+            pass_show_pack=True,
+        )
         control.log(f"PirateBay: Episode search complete - returning {len(piratebay_sources)} total sources")
         return piratebay_sources
 
@@ -141,33 +122,18 @@ class Sources(BrowserBase):
                 return []
 
         all_search_results = utils.parallel_process(search_tasks, run_search) if search_tasks else []
-
-        seen_hashes = set()
-        combined = []
-        for torrents in all_search_results:
-            for t in torrents:
-                h = t.get('hash', '').lower()
-                if h and h not in seen_hashes:
-                    t['hash'] = h
-                    seen_hashes.add(h)
-                    combined.append(t)
-
-        if not combined:
-            return []
-
-        cache_list, uncached_list_ = Debrid().torrentCacheCheck(combined, mal_id=mal_id, episode=episode_zfill, media_type=self.media_type, rescrape=self.rescrape)
-        cache_list = sorted(cache_list, key=lambda k: k.get('seeders', 0), reverse=True)
-        uncached_list = [i for i in uncached_list_ if i.get('seeders', 0) > 0]
-        uncached_list = sorted(uncached_list, key=lambda k: k.get('seeders', 0), reverse=True)
-
-        mapfunc = partial(self.parse_piratebay_view, episode=episode_zfill, is_show_pack=True)
-        piratebay_sources = utils.parallel_process(cache_list, mapfunc) if cache_list else []
-
-        if uncached_list and control.getBool('show.uncached'):
-            mapfunc2 = partial(self.parse_piratebay_view, episode=episode_zfill, cached=False, is_show_pack=True)
-            piratebay_sources += utils.parallel_process(uncached_list, mapfunc2)
-
-        return piratebay_sources
+        combined = self._dedup_torrents_by_hash(all_search_results)
+        return self._check_debrid_cache_and_build(
+            combined,
+            episode_zfill,
+            self.parse_piratebay_view,
+            mal_id=mal_id,
+            media_type=self.media_type,
+            debrid_cls=Debrid,
+            cache_sort_key='seeders',
+            is_show_pack=True,
+            pass_show_pack=True,
+        )
 
     def get_movie_sources(self, query, mal_id):
         control.log(f"PirateBay: Searching movie sources for '{query}'")
@@ -185,32 +151,16 @@ class Sources(BrowserBase):
                 return []
 
         all_search_results = utils.parallel_process(search_tasks, run_search) if search_tasks else []
-
-        seen_hashes = set()
-        combined = []
-        for torrents in all_search_results:
-            for t in torrents:
-                h = t.get('hash', '').lower()
-                if h and h not in seen_hashes:
-                    t['hash'] = h
-                    seen_hashes.add(h)
-                    combined.append(t)
-
-        if combined:
-            cache_list, uncached_list_ = Debrid().torrentCacheCheck(combined, mal_id=mal_id, episode='1', media_type='movie', rescrape=self.rescrape)
-            cache_list = sorted(cache_list, key=lambda k: k.get('seeders', 0), reverse=True)
-            uncached_list = [i for i in uncached_list_ if i.get('seeders', 0) > 0]
-            uncached_list = sorted(uncached_list, key=lambda k: k.get('seeders', 0), reverse=True)
-
-            mapfunc = partial(self.parse_piratebay_view, episode='1')
-            self.sources = utils.parallel_process(cache_list, mapfunc) if cache_list else []
-
-            if uncached_list and control.getBool('show.uncached'):
-                mapfunc2 = partial(self.parse_piratebay_view, episode='1', cached=False)
-                self.sources += utils.parallel_process(uncached_list, mapfunc2)
-        else:
-            self.sources = []
-
+        combined = self._dedup_torrents_by_hash(all_search_results)
+        self.sources = self._check_debrid_cache_and_build(
+            combined,
+            '1',
+            self.parse_piratebay_view,
+            mal_id=mal_id,
+            media_type='movie',
+            debrid_cls=Debrid,
+            cache_sort_key='seeders',
+        )
         self.append_cache_uncached_noduplicates()
         return {'cached': self.cached, 'uncached': self.uncached}
 
@@ -218,43 +168,31 @@ class Sources(BrowserBase):
         raw_results = self._fetch_apibay_results(query, cat='205,208')
         if not raw_results:
             return []
-
         filtered_list = source_utils.filter_sources('piratebay', raw_results, mal_id, int(season), int(episode), part)
-        cache_list, uncached_list_ = Debrid().torrentCacheCheck(filtered_list, mal_id=mal_id, episode=episode, media_type=self.media_type, rescrape=self.rescrape)
-
-        cache_list = sorted(cache_list, key=lambda k: k.get('seeders', 0), reverse=True)
-        uncached_list = [i for i in uncached_list_ if i.get('seeders', 0) > 0]
-        uncached_list = sorted(uncached_list, key=lambda k: k.get('seeders', 0), reverse=True)
-
-        mapfunc = partial(self.parse_piratebay_view, episode=episode)
-        piratebay_sources = utils.parallel_process(cache_list, mapfunc) if cache_list else []
-
-        if uncached_list and control.getBool('show.uncached'):
-            mapfunc2 = partial(self.parse_piratebay_view, episode=episode, cached=False)
-            piratebay_sources += utils.parallel_process(uncached_list, mapfunc2)
-
-        return piratebay_sources
+        return self._check_debrid_cache_and_build(
+            filtered_list,
+            episode,
+            self.parse_piratebay_view,
+            mal_id=mal_id,
+            media_type=self.media_type,
+            debrid_cls=Debrid,
+            cache_sort_key='seeders',
+        )
 
     def process_piratebay_movie(self, query, mal_id):
         raw_results = self._fetch_apibay_results(query, cat='201,207')
         if not raw_results:
             return []
-
         filtered_list = source_utils.filter_sources('piratebay', raw_results, mal_id)
-        cache_list, uncached_list_ = Debrid().torrentCacheCheck(filtered_list, mal_id=mal_id, episode='1', media_type='movie', rescrape=self.rescrape)
-
-        cache_list = sorted(cache_list, key=lambda k: k.get('seeders', 0), reverse=True)
-        uncached_list = [i for i in uncached_list_ if i.get('seeders', 0) > 0]
-        uncached_list = sorted(uncached_list, key=lambda k: k.get('seeders', 0), reverse=True)
-
-        mapfunc = partial(self.parse_piratebay_view, episode='1')
-        piratebay_sources = utils.parallel_process(cache_list, mapfunc) if cache_list else []
-
-        if uncached_list and control.getBool('show.uncached'):
-            mapfunc2 = partial(self.parse_piratebay_view, episode='1', cached=False)
-            piratebay_sources += utils.parallel_process(uncached_list, mapfunc2)
-
-        return piratebay_sources
+        return self._check_debrid_cache_and_build(
+            filtered_list,
+            '1',
+            self.parse_piratebay_view,
+            mal_id=mal_id,
+            media_type='movie',
+            debrid_cls=Debrid,
+            cache_sort_key='seeders',
+        )
 
     def _fetch_apibay_results(self, query, cat='205,208'):
         clean_q = re.sub(r'[^A-Za-z0-9\s\.-]+', ' ', query).strip()
@@ -339,65 +277,11 @@ class Sources(BrowserBase):
         return results
 
     @staticmethod
-    def _format_size(filesize_bytes):
-        try:
-            size = int(filesize_bytes)
-        except (ValueError, TypeError):
-            return '0 B'
-        for unit in ['B', 'KB', 'MB', 'GB', 'TB']:
-            if size < 1024:
-                return f'{size:.2f} {unit}'
-            size /= 1024
-        return f'{size:.2f} PB'
-
-    @staticmethod
     def parse_piratebay_view(res, episode, cached=True, is_show_pack=False):
-        source = {
-            'release_title': res['name'],
-            'hash': res['hash'],
-            'type': 'torrent',
-            'quality': source_utils.getQuality(res['name']),
-            'debrid_provider': res.get('debrid_provider'),
-            'provider': 'piratebay',
-            'episode_re': episode,
-            'size': res['size'],
-            'byte_size': res.get('byte_size', 0),
-            'info': source_utils.getInfo(res['name']),
-            'lang': source_utils.getAudio_lang(res['name']),
-            'channel': source_utils.getAudio_channel(res['name']),
-            'sub': source_utils.getSubtitle_lang(res['name']),
-            'cached': cached,
-            'seeders': res.get('seeders', 0),
-        }
-
-        if not cached:
-            source['magnet'] = res.get('magnet', '')
-            source['type'] += ' (uncached)'
-
-        source_utils.is_season_pack(source, is_show_pack=is_show_pack)
-
-        return source
-
-    def append_cache_uncached_noduplicates(self):
-        unique = {}
-        for source in self.sources:
-            key = (source.get('hash'), source.get('debrid_provider'))
-            if not key[0]:
-                continue
-            if key in unique:
-                current = unique[key]
-                if source.get('seeders', -1) > current.get('seeders', -1):
-                    unique[key] = source
-                elif (source.get('seeders', -1) == current.get('seeders', -1)
-                      and source.get('byte_size', 0) > current.get('byte_size', 0)):
-                    unique[key] = source
-            else:
-                unique[key] = source
-
-        self.cached = []
-        self.uncached = []
-        for source in unique.values():
-            if source.get('cached'):
-                self.cached.append(source)
-            else:
-                self.uncached.append(source)
+        return TorrentScraperBase.build_torrent_source(
+            res,
+            episode,
+            'piratebay',
+            cached=cached,
+            is_show_pack=is_show_pack,
+        )

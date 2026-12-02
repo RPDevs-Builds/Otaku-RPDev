@@ -246,10 +246,11 @@ class TestASTIntegrity(unittest.TestCase):
         self.assertEqual(forbidden_pickle_loads, [], f"Raw pickle.loads calls found: {forbidden_pickle_loads}")
 
     def test_zero_unauthorized_pickle_imports(self):
-        """Zero modules outside database.py are permitted to import pickle."""
+        """Zero modules outside database.py / ui/db/connection.py are permitted to import pickle."""
         forbidden_pickle_imports = []
+        allowed_suffixes = ('database.py', os.path.join('ui', 'db', 'connection.py'))
         for f, tree in self._parsed_files:
-            if f.endswith('database.py'):
+            if f.endswith(allowed_suffixes):
                 continue
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):

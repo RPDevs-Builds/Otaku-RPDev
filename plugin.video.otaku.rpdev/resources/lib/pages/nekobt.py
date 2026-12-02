@@ -2,11 +2,11 @@ import re
 
 from functools import partial
 from resources.lib.debrid import Debrid
+from resources.lib.pages.torrent_base import TorrentScraperBase
 from resources.lib.ui import database, source_utils, control, client, utils, domains
-from resources.lib.ui.BrowserBase import BrowserBase
 
 
-class Sources(BrowserBase):
+class Sources(TorrentScraperBase):
     _BASE_URL = domains.get_domain('nekobt', 'https://nekobt.to/api/v1')
 
     def __init__(self):
@@ -16,11 +16,6 @@ class Sources(BrowserBase):
         self.sources = []
         self.media_id = None
         self.rescrape = False
-
-    @staticmethod
-    def _parse_titles(query):
-        """Extract individual titles from the '(Title1)|(Title2)' format."""
-        return source_utils.parse_query_titles(query)
 
     def _get_tvdb_id(self, mal_id):
         """Look up the TVDB ID from mappings.db with live AniZip/Simkl overlay fallback."""
@@ -102,19 +97,6 @@ class Sources(BrowserBase):
             except Exception as e:
                 control.log(f"nekoBT: Failed to parse torrent response: {e}")
         return []
-
-    @staticmethod
-    def _format_size(filesize_bytes):
-        """Convert byte size to human-readable string."""
-        try:
-            size = int(filesize_bytes)
-        except (ValueError, TypeError):
-            return '0 B'
-        for unit in ['B', 'KB', 'MB', 'GB', 'TB']:
-            if size < 1024:
-                return f'{size:.2f} {unit}'
-            size /= 1024
-        return f'{size:.2f} PB'
 
     def get_sources(self, query, mal_id, episode, status, media_type, season=None, part=None, rescrape=False):
         query = self._clean_title(query).replace('-', ' ')
@@ -258,33 +240,16 @@ class Sources(BrowserBase):
                 return []
 
         all_results = utils.parallel_process(search_tasks, run_search)
-
-        # Deduplicate by hash across all searches
-        seen_hashes = set()
-        combined = []
-        for torrents in all_results:
-            for t in torrents:
-                h = t.get('hash', '')
-                if h and h not in seen_hashes:
-                    seen_hashes.add(h)
-                    combined.append(t)
-
-        if not combined:
-            return []
-
-        # Single debrid cache check for all results
-        cache_list, uncached_list_ = Debrid().torrentCacheCheck(combined, mal_id=mal_id, episode=episode_zfill, media_type='episode', rescrape=self.rescrape)
-        cache_list = sorted(cache_list, key=lambda k: k['downloads'], reverse=True)
-        uncached_list = [i for i in uncached_list_ if i['seeders'] > 0]
-        uncached_list = sorted(uncached_list, key=lambda k: k['seeders'], reverse=True)
-        control.log(f"nekoBT: {len(combined)} unique torrents — {len(cache_list)} cached, {len(uncached_list)} uncached")
-
-        mapfunc = partial(self.parse_nekobt_view, episode=episode_zfill)
-        nekobt_sources = utils.parallel_process(cache_list, mapfunc) if cache_list else []
-        if control.getBool('show.uncached') and uncached_list:
-            mapfunc2 = partial(self.parse_nekobt_view, episode=episode_zfill, cached=False)
-            nekobt_sources += utils.parallel_process(uncached_list, mapfunc2)
-
+        combined = self._dedup_torrents_by_hash(all_results)
+        nekobt_sources = self._check_debrid_cache_and_build(
+            combined,
+            episode_zfill,
+            self.parse_nekobt_view,
+            mal_id=mal_id,
+            media_type='episode',
+            debrid_cls=Debrid,
+            cache_sort_key='downloads',
+        )
         control.log(f"nekoBT: Episode search complete - returning {len(nekobt_sources)} sources")
         return nekobt_sources
 
@@ -358,92 +323,24 @@ class Sources(BrowserBase):
 
         list_ = self._results_to_list(results)
         filtered_list = source_utils.filter_sources('nekobt', list_, mal_id)
-
-        seen_hashes = set()
-        unique_list = []
-        for t in filtered_list:
-            h = t.get('hash', '').lower()
-            if h and h not in seen_hashes:
-                t['hash'] = h
-                seen_hashes.add(h)
-                unique_list.append(t)
-
-        if not unique_list:
-            return []
-
-        cache_list, uncached_list_ = Debrid().torrentCacheCheck(unique_list, mal_id=mal_id, episode='1', media_type='movie', rescrape=self.rescrape)
-        cache_list = sorted(cache_list, key=lambda k: k['downloads'], reverse=True)
-
-        uncached_list = [i for i in uncached_list_ if i['seeders'] > 0]
-        uncached_list = sorted(uncached_list, key=lambda k: k['seeders'], reverse=True)
-
-        mapfunc = partial(self.parse_nekobt_view, episode="1")
-        all_results = utils.parallel_process(cache_list, mapfunc) if cache_list else []
-        if control.getBool('show.uncached') and uncached_list:
-            mapfunc2 = partial(self.parse_nekobt_view, episode="1", cached=False)
-            all_results += utils.parallel_process(uncached_list, mapfunc2)
-        return all_results
+        unique_list = self._dedup_torrents_by_hash([filtered_list])
+        return self._check_debrid_cache_and_build(
+            unique_list,
+            '1',
+            self.parse_nekobt_view,
+            mal_id=mal_id,
+            media_type='movie',
+            debrid_cls=Debrid,
+            cache_sort_key='downloads',
+        )
 
     @staticmethod
     def parse_nekobt_view(res, episode, cached=True):
-        source = {
-            'release_title': res['name'],
-            'hash': res['hash'],
-            'type': 'torrent',
-            'quality': source_utils.getQuality(res['name']),
-            'debrid_provider': res.get('debrid_provider'),
-            'provider': 'nekobt',
-            'episode_re': episode,
-            'size': res['size'],
-            'byte_size': res.get('byte_size', 0),
-            'info': source_utils.getInfo(res['name']),
-            'lang': source_utils.getAudio_lang(res['name']),
-            'channel': source_utils.getAudio_channel(res['name']),
-            'sub': source_utils.getSubtitle_lang(res['name']),
-            'cached': cached,
-            'seeders': res['seeders'],
-        }
-
-        if not source['byte_size']:
-            match = re.match(r'([\d.]+)\s*(\w+)', res['size'])
-            if match:
-                try:
-                    source['byte_size'] = source_utils.convert_to_bytes(float(match.group(1)), match.group(2))
-                except (ValueError, KeyError):
-                    pass
-
-        if not cached:
-            source['magnet'] = res['magnet']
-            source['type'] += ' (uncached)'
-
-        if res.get('package') or source_utils.is_season_pack(source):
-            source['package'] = True
-            source['is_pack'] = True
-            if 'BATCH' not in source['info']:
-                source['info'].append('BATCH')
-
-        return source
-
-    def append_cache_uncached_noduplicates(self):
-        unique = {}
-        for source in self.sources:
-            key = (source.get('hash'), source.get('debrid_provider'))
-            if not key[0]:
-                continue
-            if key in unique:
-                current = unique[key]
-                if source.get('seeders', -1) > current.get('seeders', -1):
-                    unique[key] = source
-                elif (source.get('seeders', -1) == current.get('seeders', -1)
-                      and source.get('byte_size', 0) > current.get('byte_size', 0)):
-                    unique[key] = source
-            else:
-                unique[key] = source
-
-        self.cached = []
-        self.uncached = []
-        for source in unique.values():
-            if source['cached']:
-                self.cached.append(source)
-            else:
-                self.uncached.append(source)
+        return TorrentScraperBase.build_torrent_source(
+            res,
+            episode,
+            'nekobt',
+            cached=cached,
+            parse_size_str=True,
+            mark_batch_if_pack=True,
+        )

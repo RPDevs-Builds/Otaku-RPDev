@@ -4,22 +4,17 @@ import threading
 from functools import partial
 from bs4 import BeautifulSoup, SoupStrainer
 from resources.lib.debrid import Debrid
+from resources.lib.pages.torrent_base import TorrentScraperBase
 from resources.lib.ui import database, source_utils, control, client, utils, domains
-from resources.lib.ui.BrowserBase import BrowserBase
 
 
-class Sources(BrowserBase):
+class Sources(TorrentScraperBase):
     _DIRECT_URL = 'https://nyaa.si/'
     _ALT_URL = 'https://nyaa-si.translate.goog/?_x_tr_sl=es&_x_tr_tl=en&_x_tr_hl=en'
     _BASE_URL = domains.get_domain('nyaa', _DIRECT_URL)
 
     def __init__(self):
-        self._BASE_URL = domains.get_domain('nyaa', self._BASE_URL) or self._DIRECT_URL
-        self._host_lock = threading.Lock()
-        self._active_base_url = self._BASE_URL
-        self._fallback_base_url = self._DIRECT_URL if 'translate.goog' in self._BASE_URL else self._ALT_URL
-        self._fallback_logged = False
-        self._both_failed_logged = False
+        self._init_sticky_hosts('nyaa', self._DIRECT_URL, self._ALT_URL)
         self.media_type = None
         self.cached = []
         self.uncached = []
@@ -30,10 +25,6 @@ class Sources(BrowserBase):
 
     def _fetch_html(self, params, url_override=None):
         """Fetch Nyaa search HTML with automatic direct <-> alt proxy fallback and diagnostics."""
-        with self._host_lock:
-            primary_base = url_override or self._active_base_url
-            fallback_base = self._fallback_base_url
-
         def _try_host(base_url):
             resp = client.get(base_url, params=params)
             if not resp:
@@ -46,38 +37,7 @@ class Sources(BrowserBase):
                 return None, f'unexpected_html(len={len(html)})'
             return html, 'ok'
 
-        html, primary_reason = _try_host(primary_base)
-        if html is not None:
-            return html
-
-        if not url_override and fallback_base and fallback_base != primary_base:
-            with self._host_lock:
-                should_log = not self._fallback_logged
-                if should_log:
-                    self._fallback_logged = True
-            if should_log:
-                control.log(
-                    f"Nyaa: primary host {primary_base} failed ({primary_reason}); trying fallback {fallback_base}",
-                    'warning',
-                )
-            fb_html, fb_reason = _try_host(fallback_base)
-            if fb_html is not None:
-                with self._host_lock:
-                    if self._active_base_url == primary_base:
-                        self._active_base_url = fallback_base
-                        self._fallback_base_url = primary_base
-                        control.log(f"Nyaa: switched active host to {fallback_base}", 'info')
-                return fb_html
-            with self._host_lock:
-                should_log_both = not self._both_failed_logged
-                if should_log_both:
-                    self._both_failed_logged = True
-            if should_log_both:
-                control.log(
-                    f"Nyaa: both primary ({primary_reason}) and fallback ({fb_reason}) hosts failed",
-                    'warning',
-                )
-        return None
+        return self._fetch_with_sticky_fallback('Nyaa', _try_host, url_override=url_override)
 
     def get_sources(self, query, mal_id, episode, status, media_type, season=None, part=None, rescrape=False, hints=None):
         query = self._clean_title(query).replace('-', ' ')
@@ -344,21 +304,17 @@ class Sources(BrowserBase):
 
     def process_nyaa_episodes(self, url, params, mal_id, episode_zfill, season_zfill, part, show_title=None, is_show_pack=False):
         filtered_list = self._fetch_and_filter_episodes(url, params, mal_id, episode_zfill, season_zfill, part, show_title=show_title)
-        if filtered_list:
-            cache_list, uncashed_list_ = Debrid().torrentCacheCheck(filtered_list, mal_id=mal_id, episode=episode_zfill, media_type=self.media_type, rescrape=self.rescrape)
-            cache_list = sorted(cache_list, key=lambda k: k['downloads'], reverse=True)
-
-            uncashed_list = [i for i in uncashed_list_ if i['seeders'] > 0]
-            uncashed_list = sorted(uncashed_list, key=lambda k: k['seeders'], reverse=True)
-
-            # Parse sources in parallel for faster processing
-            mapfunc = partial(self.parse_nyaa_view, episode=episode_zfill, is_show_pack=is_show_pack)
-            all_results = utils.parallel_process(cache_list, mapfunc) if cache_list else []
-            if control.getBool('show.uncached') and uncashed_list:
-                mapfunc2 = partial(self.parse_nyaa_view, episode=episode_zfill, cached=False, is_show_pack=is_show_pack)
-                all_results += utils.parallel_process(uncashed_list, mapfunc2)
-            return all_results
-        return []
+        return self._check_debrid_cache_and_build(
+            filtered_list,
+            episode_zfill,
+            self.parse_nyaa_view,
+            mal_id=mal_id,
+            media_type=self.media_type,
+            debrid_cls=Debrid,
+            cache_sort_key='downloads',
+            is_show_pack=is_show_pack,
+            pass_show_pack=True,
+        )
 
     def process_nyaa_movie(self, url, params, mal_id):
         res = self._fetch_html(params, url_override=None if url == self._BASE_URL else url)
@@ -389,78 +345,25 @@ class Sources(BrowserBase):
                 torrent['hash'] = re.findall(r'btih:(.*?)(?:&|$)', torrent['magnet'])[0].lower()
 
             filtered_list = source_utils.filter_sources('nyaa', list_, mal_id)
-
-            cache_list, uncashed_list_ = Debrid().torrentCacheCheck(filtered_list, mal_id=mal_id, episode='1', media_type='movie', rescrape=self.rescrape)
-            cache_list = sorted(cache_list, key=lambda k: k['downloads'], reverse=True)
-
-            uncashed_list = [i for i in uncashed_list_ if i['seeders'] > 0]
-            uncashed_list = sorted(uncashed_list, key=lambda k: k['seeders'], reverse=True)
-
-            # Parse sources in parallel for faster processing
-            mapfunc = partial(self.parse_nyaa_view, episode=1)
-            all_results = utils.parallel_process(cache_list, mapfunc) if cache_list else []
-            if control.getBool('show.uncached') and uncashed_list:
-                mapfunc2 = partial(self.parse_nyaa_view, episode=1, cached=False)
-                all_results += utils.parallel_process(uncashed_list, mapfunc2)
-            return all_results
+            return self._check_debrid_cache_and_build(
+                filtered_list,
+                1,
+                self.parse_nyaa_view,
+                mal_id=mal_id,
+                media_type='movie',
+                debrid_cls=Debrid,
+                cache_sort_key='downloads',
+            )
         return []
 
     @staticmethod
     def parse_nyaa_view(res, episode, cached=True, is_show_pack=False):
-        source = {
-            'release_title': res['name'],
-            'hash': res['hash'],
-            'type': 'torrent',
-            'quality': source_utils.getQuality(res['name']),
-            'debrid_provider': res.get('debrid_provider'),
-            'provider': 'nyaa',
-            'episode_re': episode,
-            'size': res['size'],
-            'byte_size': 0,
-            'info': source_utils.get_release_info(res),
-            'lang': source_utils.getAudio_lang(res['name']),
-            'channel': source_utils.getAudio_channel(res['name']),
-            'sub': source_utils.getSubtitle_lang(res['name']),
-            'cached': cached,
-            'seeders': res['seeders']
-        }
-
-        match = re.match(r'([\d.]+)\s*(\w+)', res['size'])
-        if match:
-            try:
-                source['byte_size'] = source_utils.convert_to_bytes(float(match.group(1)), match.group(2))
-            except (ValueError, KeyError):
-                pass
-        if not cached:
-            source['magnet'] = res['magnet']
-            source['type'] += ' (uncached)'
-
-        source_utils.is_season_pack(source, is_show_pack=is_show_pack)
-
-        return source
-
-    def append_cache_uncached_noduplicates(self):
-        # Keep one source per (hash, debrid_provider) so multiple providers can show for the same torrent
-        unique = {}
-        for source in self.sources:
-            key = (source.get('hash'), source.get('debrid_provider'))
-            if not key[0]:
-                continue
-            if key in unique:
-                current = unique[key]
-                # Compare seeders first; if equal, compare byte_size
-                if source.get('seeders', -1) > current.get('seeders', -1):
-                    unique[key] = source
-                elif (source.get('seeders', -1) == current.get('seeders', -1)
-                      and source.get('byte_size', 0) > current.get('byte_size', 0)):
-                    unique[key] = source
-            else:
-                unique[key] = source
-
-        self.cached = []
-        self.uncached = []
-        for source in unique.values():
-            if source['cached']:
-                self.cached.append(source)
-            else:
-                self.uncached.append(source)
+        return TorrentScraperBase.build_torrent_source(
+            res,
+            episode,
+            'nyaa',
+            cached=cached,
+            is_show_pack=is_show_pack,
+            use_release_info=True,
+            parse_size_str=True,
+        )

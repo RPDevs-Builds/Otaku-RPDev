@@ -1,3 +1,7 @@
+Changelog v1.3.5 (2026-12-02):
+- Defensive Artwork URL Space Sanitization (`otaku_service/vfs.py`):
+  - Percent-encoded raw whitespace (`%20`) on `http://`/`https://` artwork URLs inside `clean_art_dict()` while preserving local filesystem paths, preventing stale cached Fanart.tv URLs with spaces from triggering Kodi libcurl `CURLE_URL_MALFORMAT (3)`.
+
 Changelog v1.3.4 (2026-12-01):
 - Diagnostics, Health & Maintenance Center Settings Shortcut:
   - Added `open_diagnostics_hub` action at the top of the `Maintenance` category in `resources/settings.xml` (strings `#30121`–`#30122`) to launch the dedicated 6-category `Diagnostics, Health & Maintenance Center` modal while keeping all existing individual maintenance action buttons intact.
