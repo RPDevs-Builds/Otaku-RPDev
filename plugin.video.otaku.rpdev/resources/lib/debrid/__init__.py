@@ -80,10 +80,20 @@ class Debrid:
                     if db_media_type and 'movie' in str(db_media_type).lower():
                         season = None  # Movies don't use season/episode
                     else:
-                        mapped_s, _ = database.resolve_tvdb_episode_mapping(mal_id, episode or 1)
-                        if mapped_s is not None:
-                            season = mapped_s
-                        elif mappings.get('thetvdb_season') not in (None, ''):
+                        ep_num = int(episode or 1) if str(episode or 1).isdigit() else 1
+                        for rl in (database.get_tvdb_rules(mal_id) or []):
+                            rl_season = rl.get('season')
+                            ep_start = int(rl.get('ep_start') or 1)
+                            r_start = rl.get('range_start')
+                            r_end = rl.get('range_end')
+                            local_end = None if (r_start is None or r_end is None) else ep_start + max(0, int(r_end) - int(r_start))
+                            if rl_season not in (None, '') and ep_num >= ep_start and (local_end is None or ep_num <= local_end):
+                                try:
+                                    season = int(rl_season)
+                                    break
+                                except (ValueError, TypeError):
+                                    pass
+                        if season is None and mappings.get('thetvdb_season') not in (None, ''):
                             try:
                                 season = int(mappings['thetvdb_season'])
                             except (ValueError, TypeError):

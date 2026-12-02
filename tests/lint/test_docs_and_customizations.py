@@ -155,7 +155,7 @@ class TestDocsAndCustomizations(unittest.TestCase):
         self.assertGreaterEqual(int(m.group(1)), 0)
 
     def test_coverage_fail_below_threshold_parity_across_ci_scripts_and_docs(self):
-        """Enforce identical --fail-below 65 threshold across CI, scripts, rules, and docs."""
+        """Enforce identical --fail-below 95 threshold across CI, scripts, rules, and docs."""
         targets = [
             'README.md',
             '.github/workflows/ci.yml',
@@ -176,8 +176,8 @@ class TestDocsAndCustomizations(unittest.TestCase):
             found = re.findall(r'--fail-below["\',=\s]+(\d+(?:\.\d+)?)', content)
             self.assertTrue(found, f"{rel} has no --fail-below threshold reference")
             for val in found:
-                if float(val) != 65.0:
-                    mismatches.append(f"{rel}: found --fail-below {val} (expected 65)")
+                if float(val) != 95.0:
+                    mismatches.append(f"{rel}: found --fail-below {val} (expected 95)")
         self.assertEqual(mismatches, [], "Coverage --fail-below threshold drift detected:\n  " + "\n  ".join(mismatches))
 
     def test_concern_patterns_in_audit_onn_logs_align_with_concerns_md(self):

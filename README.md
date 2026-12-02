@@ -155,7 +155,7 @@ git clone https://github.com/RPDevs-Builds/Otaku-RPDev.git
 cd Otaku-RPDev
 
 # Run the unified multi-silo verification gate (ruff, compileall, 1,412+ tests, >=65% coverage)
-python3 scripts/verify_all.py --fail-below 65
+python3 scripts/verify_all.py --fail-below 95
 python3 scripts/e2e_v630_suite.py
 ```
 

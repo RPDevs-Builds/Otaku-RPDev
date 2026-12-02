@@ -2,7 +2,7 @@
 
 **Active Production Release:** `plugin.video.otaku.rpdev v6.11.0` | `service.otaku.rpdev v1.3.4` | `context.otaku.rpdev v1.0.51` | `service.subtitles.otaku.rpdev v1.1.2`  
 **Completed Major Milestones:** `v6.3.0` ([QA_SIGNOFF.md](teamwork/sprints/v6.3.0/QA_SIGNOFF.md)) → `v6.4.0`–`v6.4.11` → `v6.5.0`–`v6.9.7` → `v6.10.0`–`v6.11.0` ([CONCERNS.md](CONCERNS.md))  
-**Verification Gate:** `python3 scripts/verify_all.py --fail-below 65` + `python3 scripts/e2e_v630_suite.py` + Local Headless Flatpak Kodi 21.3 (Omega) & Kodi 22.0-RC2 (Piers) E2E (`scripts/test_kodi_installs.py`)
+**Verification Gate:** `python3 scripts/verify_all.py --fail-below 95` + `python3 scripts/e2e_v630_suite.py` + Local Headless Flatpak Kodi 21.3 (Omega) & Kodi 22.0-RC2 (Piers) E2E (`scripts/test_kodi_installs.py`)
 
 ---
 
@@ -19,11 +19,11 @@
 ## 2. Current Baseline & Verification Metrics (`v6.11.0` Quad-Addon Baseline)
 
 - **Quad-Addon Footprint**: `4` add-ons (`plugin.video.otaku.rpdev v6.11.0` [`157` `.py`], `service.otaku.rpdev v1.3.4` [`13` `.py`, `10` AST-enforced leaves], `service.subtitles.otaku.rpdev v1.1.2` [`1` `.py`], `context.otaku.rpdev v1.0.51` [`1` runtime `.py` + `2` scripts]), **`172` tracked source files**, **`2,517` functions (`1,728` public)**, **`43` 1080i skin XMLs**, **`522` declared settings** (`431` plugin + `62` service + `29` subtitle), `SCHEMA_VERSION = '1.0.17'`, **11-row `SeriesProfileDialog`**, and the **6-category `DiagnosticsHubDialog` (`diagnostics_hub.xml`)**.
-- **Unified Offline Verification Gate (`python3 scripts/verify_all.py --fail-below 65`)**: **PASS**
+- **Unified Offline Verification Gate (`python3 scripts/verify_all.py --fail-below 95`)**: **PASS**
   - **Silo 1 (`ruff`)**: `E9,F63,F7,F82,F811,F405,F541` across all **4 add-ons**, `tests/`, and `scripts/` — **0 violations**.
   - **Silo 2 (`compileall`)**: Bytecode compilation across Python 3.11–3.14 — **0 errors**.
-  - **Silo 3 (`unittest+cov` / `--runner pytest` default, `--runner unittest` fallback)**: **`1,412` `pytest` main tests** across `tests/lint/` (`47`), `tests/unit/` (`119` files), and `tests/integration/` (`13`) under strict project warnings-as-errors (`-W error::DeprecationWarning:resources -W error::ResourceWarning:resources`).
-  - **Silo 4 (`coverage`)**: **100.0% module coverage (`172/172` files)** and **`78.07%` function coverage** (`1,965/2,517` against mechanically enforced `--fail-below 65`) via zero-overhead PEP 669 `sys.monitoring`.
+  - **Silo 3 (`unittest+cov` / `--runner pytest` default, `--runner unittest` fallback)**: **`1,478` `pytest` main tests** across `tests/lint/`, `tests/unit/`, and `tests/integration/` under strict project warnings-as-errors (`-W error::DeprecationWarning:resources -W error::ResourceWarning:resources`).
+  - **Silo 4 (`coverage`)**: **100.0% module coverage (`172/172` files)** and **`100.00%` function coverage** (`2,517/2,517` functions, `1,728/1,728` public, against mechanically enforced `--fail-below 95`) via zero-overhead PEP 669 `sys.monitoring`.
 - **Opaque-Box E2E Suite (`python3 scripts/e2e_v630_suite.py`)**: **`140/140` tests passing** (`suite_cr.py`: `72`, `suite_sp.py`: `24`, `suite_nf.py`: `24`, plus `20` inherited `test_v630_wave3_features`; see [TESTS.md](TESTS.md)).
 - **Real Headless Kodi 21.3 & 22.0-RC2 E2E (`scripts/test_kodi_installs.py`)**: `clean_audit=True` across all **4 add-ons**, `522/522` settings, `10/10` menus (`tools_menu` = 12 items), and `10/10` custom modals including `diagnostics_hub.xml`.
 - **Live Read-Only ONN `10.13.0.16` Telemetry ([CONCERNS.md](CONCERNS.md) timestamp cursor `2026-12-01 16:15:05.874` / `offset=159023`)**:

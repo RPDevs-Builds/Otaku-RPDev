@@ -34,7 +34,7 @@ jobs:
           if [ "${{ matrix.python-version }}" = "3.11" ]; then
             V_ARGS="--skip-coverage --verbose"
           else
-            V_ARGS="--fail-below 65 --verbose"
+            V_ARGS="--fail-below 95 --verbose"
           fi
           RC=0
           python3 scripts/verify_all.py $V_ARGS &
