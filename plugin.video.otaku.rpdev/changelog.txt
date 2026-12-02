@@ -1,3 +1,7 @@
+Changelog v6.11.2 (2026-12-02):
+- Debrid TVDB Fix & 100% Cov:
+  - Achieve 100.0% live function coverage (2517/2517) across all 4 addons and raise --fail-below to 95%
+
 Changelog v6.11.1 (2026-12-01):
 - Diagnostics & Tools Polish:
   - Streamline Tools Menu to 10 ordered items
