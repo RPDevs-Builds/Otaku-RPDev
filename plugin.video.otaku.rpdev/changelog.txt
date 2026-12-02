@@ -1,3 +1,11 @@
+Changelog v6.12.0 (2026-12-02):
+- Wave 4 DB & Scraper Overhaul:
+  - Decompose ui/database.py (4,070 lines) into 8 cohesive domain stores under ui/db/ behind a 100%-compatible facade
+  - fix cross-process cache_clear table-drop race
+  - Unify 6 torrent scrapers (nyaa, animetosho, bitsearch, piratebay, nekobt, torrentio) onto shared TorrentScraperBase (-553 duplicate lines) and add Bitsearch query cap + fail-fast circuit breaker (cutting ONN tail latency from ~12.7s to ~5-7s)
+  - Fix eager dict.get() defaults in MyAnimeList, Kitsu, MalBrowser, and OtakuBrowser (+ AST lint guard), guard Kitsu/MAL Page 2+ optional keys, fix Player.GetChapters non-list guard, and escape raw spaces on HTTP artwork URLs in service.otaku.rpdev v1.3.5
+  - Add pytest-cov line/branch baseline audit (76.65% line / 63.15% branch), negative-path hardening suites (1,518 main + 140 E2E tests, 100.0% coverage across 182 files / 2,519 functions), and Node 24 GitHub Actions workflows
+
 Changelog v6.11.2 (2026-12-02):
 - Debrid TVDB Fix & 100% Cov:
   - Achieve 100.0% live function coverage (2517/2517) across all 4 addons and raise --fail-below to 95%
