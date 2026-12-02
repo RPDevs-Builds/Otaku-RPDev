@@ -134,21 +134,28 @@ class TestFunctionCoverage(unittest.TestCase):
         from resources.lib.ui.colors import normalize_provider_name
 
         before = sys.gettrace()
+        suspended_ctracer = before is not None and type(before).__name__ == 'CTracer'
+        if suspended_ctracer:
+            sys.settrace(None)
         outer = ExecutionTracer(self.repo_root)
         inner = ExecutionTracer(self.repo_root)
-        outer.start(force_settrace=True)
         try:
-            inner.start(force_settrace=True)
+            outer.start(force_settrace=True)
             try:
-                self.assertEqual(normalize_provider_name('realdebrid'), 'realdebrid')
-            finally:
-                inner.stop()
+                inner.start(force_settrace=True)
+                try:
+                    self.assertEqual(normalize_provider_name('realdebrid'), 'realdebrid')
+                finally:
+                    inner.stop()
 
-            # Outer trace must still be active after inner.stop() (no sys.settrace(None) clobber)
-            self.assertIsNotNone(sys.gettrace())
-            self.assertEqual(normalize_provider_name('alldebrid'), 'alldebrid')
+                # Outer trace must still be active after inner.stop() (no sys.settrace(None) clobber)
+                self.assertIsNotNone(sys.gettrace())
+                self.assertEqual(normalize_provider_name('alldebrid'), 'alldebrid')
+            finally:
+                outer.stop()
         finally:
-            outer.stop()
+            if suspended_ctracer:
+                sys.settrace(before)
 
         self.assertIs(sys.gettrace(), before)
         self.assertTrue(any('colors.py' in f for f in inner.executed_files))

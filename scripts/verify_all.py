@@ -107,6 +107,8 @@ def main():
     parser.add_argument('--fast', action='store_true', help='Fast incremental QA mode (ruff, compileall, lint + targeted tests, skips coverage)')
     parser.add_argument('--tests', nargs='*', default=None, help='Specific unittest target files/modules to execute')
     parser.add_argument('--e2e', action='store_true', help='Also run headless Flatpak Kodi 22 hermetic E2E suite')
+    parser.add_argument('--branch-cov', action='store_true', help='Also run opt-in pytest-cov line & branch coverage audit')
+    parser.add_argument('--fail-below-branch', type=float, default=0.0, help='Minimum branch coverage percentage when --branch-cov is enabled')
     parser.add_argument('--no-strict-warnings', action='store_true', help='Use -W default instead of project warnings-as-errors')
     parser.add_argument('--runner', choices=['pytest', 'unittest'], default='pytest', help='Test runner engine (default: pytest with unittest fallback)')
     parser.add_argument('--json', dest='json_path', default=None, help='Write machine-readable JSON report to path')
@@ -240,7 +242,31 @@ def main():
             silos.append(entry)
             all_ok = all_ok and ok
 
-    # Silo 5 (Optional): Headless Flatpak Kodi 22 hermetic E2E
+    # Silo 5 (Optional): Line & branch coverage audit (pytest-cov)
+    if args.branch_cov:
+        br_cmd = [sys.executable, 'scripts/audit_branch_coverage.py']
+        if args.fail_below_branch > 0:
+            br_cmd += ['--fail-below-branch', str(args.fail_below_branch)]
+        if args.no_strict_warnings:
+            br_cmd.append('--no-strict-warnings')
+        ok, entry, br_out = _run_silo(
+            'branch_cov',
+            br_cmd,
+            verbose=args.verbose,
+            remediation='Inspect missed branches via scripts/audit_branch_coverage.py and add behavioral negative-path tests.',
+        )
+        m_ln = re.search(r'Line Coverage:\s*[\d,]+\s*/\s*[\d,]+\s*\(([\d.]+)%\)', br_out)
+        m_br = re.search(r'Branch Coverage:\s*[\d,]+\s*/\s*[\d,]+\s*\(([\d.]+)%\)', br_out)
+        if m_ln:
+            entry['line_coverage_pct'] = float(m_ln.group(1))
+        if m_br:
+            entry['branch_coverage_pct'] = float(m_br.group(1))
+        if ok and 'line_coverage_pct' in entry and 'branch_coverage_pct' in entry:
+            print(f"    ↳ Line: {entry['line_coverage_pct']}% | Branch: {entry['branch_coverage_pct']}%")
+        silos.append(entry)
+        all_ok = all_ok and ok
+
+    # Silo 6 (Optional): Headless Flatpak Kodi 22 hermetic E2E
     if args.e2e:
         ok, entry, _ = _run_silo(
             'kodi22_e2e',

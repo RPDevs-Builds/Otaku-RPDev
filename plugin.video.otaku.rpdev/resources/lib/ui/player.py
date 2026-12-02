@@ -1556,12 +1556,14 @@ class WatchlistPlayer(player):
                 'params': {'playerid': 1},
                 'id': 1
             })
-            if isinstance(res, dict) and 'result' in res:
+            if isinstance(res, dict) and isinstance(res.get('result'), dict):
                 raw_ch = res['result'].get('chapters', [])
-                if raw_ch:
-                    self.ffprobe_chapters = playback_monitor.parse_kodi_chapters(raw_ch, total_time=self.total_time or 0)
-                    control.log(f'Player: Populated {len(self.ffprobe_chapters)} chapter(s) via Kodi Player.GetChapters', 'info')
-                    return True
+                if isinstance(raw_ch, list) and raw_ch:
+                    parsed = playback_monitor.parse_kodi_chapters(raw_ch, total_time=self.total_time or 0)
+                    if parsed:
+                        self.ffprobe_chapters = parsed
+                        control.log(f'Player: Populated {len(self.ffprobe_chapters)} chapter(s) via Kodi Player.GetChapters', 'info')
+                        return True
         except Exception as e:
             control.log(f'Player: Kodi Player.GetChapters lookup failed: {e}', 'debug')
         return False

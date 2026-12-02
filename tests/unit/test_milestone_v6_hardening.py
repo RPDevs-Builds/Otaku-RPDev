@@ -129,15 +129,15 @@ class TestMilestoneV6Hardening(unittest.TestCase):
     # ── Pillar C: Defensive Context Menu URL Extraction Tests ──────────────
 
     def test_context_menu_safe_extraction(self):
-        import sys
+        import importlib.util
         import os
 
-        # Add context addon path
-        context_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'context.otaku.rpdev'))
-        if context_dir not in sys.path:
-            sys.path.insert(0, context_dir)
-
-        import default as context_default
+        context_default_path = os.path.abspath(
+            os.path.join(os.path.dirname(__file__), '..', '..', 'context.otaku.rpdev', 'default.py')
+        )
+        spec = importlib.util.spec_from_file_location('context_otaku_default', context_default_path)
+        context_default = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(context_default)
 
         plugin = 'plugin://plugin.video.otaku.rpdev'
 
