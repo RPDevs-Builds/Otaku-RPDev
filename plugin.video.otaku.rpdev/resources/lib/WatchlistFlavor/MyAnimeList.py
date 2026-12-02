@@ -679,7 +679,8 @@ class MyAnimeListWLF(WatchlistFlavorBase):
         # Art/Images
         show_meta = database.get_show_meta(mal_id)
         kodi_meta = database.loads(show_meta.get('art')) if show_meta else {}
-        image = res['node']['main_picture'].get('large', res['node']['main_picture']['medium']) if res['node'].get('main_picture') else None
+        main_pic = res['node'].get('main_picture') or {}
+        image = main_pic.get('large') or main_pic.get('medium') if isinstance(main_pic, dict) else None
         poster = image
         fanart = kodi_meta.get('fanart', image)
         # AniList fallback for missing images
@@ -744,7 +745,7 @@ class MyAnimeListWLF(WatchlistFlavorBase):
             base['clearlogo'] = random.choice(clearlogo) if isinstance(clearlogo, list) else clearlogo
 
         # Movie logic
-        if res['node']['media_type'] == 'movie' and eps == 1:
+        if res['node'].get('media_type') == 'movie' and eps == 1:
             base['url'] = f'play_movie/{mal_id}/'
             base['info']['mediatype'] = 'movie'
             return utils.parse_view(base, False, True, dub)

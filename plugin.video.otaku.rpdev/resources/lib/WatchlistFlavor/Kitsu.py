@@ -550,7 +550,9 @@ class KitsuWLF(WatchlistFlavorBase):
         dub = True if mal_dub and mal_dub.get(str(mal_id)) else False
 
         # Title logic: prefer Kitsu, fallback to AniList
-        title = eres["attributes"]["titles"].get(self.__get_title_lang(), eres["attributes"]['canonicalTitle'])
+        attrs = eres.get("attributes") or {}
+        titles_map = attrs.get("titles") or {}
+        title = titles_map.get(self.__get_title_lang()) or attrs.get('canonicalTitle')
         if not title and anilist_res:
             title = anilist_res.get('title', {}).get(self.title_lang) or anilist_res.get('title', {}).get('romaji') or title
         if title is None:
@@ -602,10 +604,10 @@ class KitsuWLF(WatchlistFlavorBase):
         # Rating/score
         info_rating = None
         try:
-            rating = float(eres['attributes']['averageRating'])
+            rating = float(eres['attributes'].get('averageRating'))
             if rating:
                 info_rating = {'score': rating / 10}
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, KeyError):
             pass
         if not info_rating and anilist_res and anilist_res.get('averageScore'):
             info_rating = {'score': anilist_res.get('averageScore') / 10.0}
@@ -690,7 +692,7 @@ class KitsuWLF(WatchlistFlavorBase):
             'UniqueIDs': info_unique_ids,
             'plot': plot,
             'title': title,
-            'mpaa': eres['attributes']['ageRating'],
+            'mpaa': eres['attributes'].get('ageRating'),
             'trailer': trailer,
             'mediatype': 'tvshow',
             'genre': genre,
@@ -740,7 +742,7 @@ class KitsuWLF(WatchlistFlavorBase):
             clearlogo = kodi_meta['clearlogo']
             base['clearlogo'] = random.choice(clearlogo) if isinstance(clearlogo, list) else clearlogo
 
-        if eres['attributes']['subtype'] == 'movie' and eres['attributes']['episodeCount'] == 1:
+        if eres['attributes'].get('subtype') == 'movie' and eres['attributes'].get('episodeCount') == 1:
             base['url'] = f'play_movie/{mal_id}/'
             base['info']['mediatype'] = 'movie'
             return utils.parse_view(base, False, True, dub)

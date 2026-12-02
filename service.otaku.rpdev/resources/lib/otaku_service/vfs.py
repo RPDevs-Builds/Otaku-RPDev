@@ -31,16 +31,17 @@ def clean_art_dict(art):
         if not k or v is None:
             continue
         key_str = str(k)
+        val = None
         if isinstance(v, str):
-            v_stripped = v.strip()
-            if v_stripped:
-                clean[key_str] = v_stripped
+            val = v.strip()
         elif isinstance(v, (list, tuple)) and v:
             first = v[0]
             if isinstance(first, str):
-                first_stripped = first.strip()
-                if first_stripped:
-                    clean[key_str] = first_stripped
+                val = first.strip()
+        if val:
+            if val.startswith(('http://', 'https://')) and ' ' in val:
+                val = val.replace(' ', '%20')
+            clean[key_str] = val
     return clean
 
 

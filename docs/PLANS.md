@@ -1,7 +1,7 @@
 # Otaku-RPDev Architecture Roadmap & Release Milestone Ledger (`docs/PLANS.md`)
 
-**Active Production Release:** `plugin.video.otaku.rpdev v6.11.0` | `service.otaku.rpdev v1.3.4` | `context.otaku.rpdev v1.0.51` | `service.subtitles.otaku.rpdev v1.1.2`  
-**Completed Major Milestones:** `v6.3.0` ([QA_SIGNOFF.md](teamwork/sprints/v6.3.0/QA_SIGNOFF.md)) → `v6.4.0`–`v6.4.11` → `v6.5.0`–`v6.9.7` → `v6.10.0`–`v6.11.0` ([CONCERNS.md](CONCERNS.md))  
+**Active Production Release:** `plugin.video.otaku.rpdev v6.11.2` | `service.otaku.rpdev v1.3.4` | `context.otaku.rpdev v1.0.51` | `service.subtitles.otaku.rpdev v1.1.2`  
+**Completed Major Milestones:** `v6.3.0` ([QA_SIGNOFF.md](teamwork/sprints/v6.3.0/QA_SIGNOFF.md)) → `v6.4.0`–`v6.4.11` → `v6.5.0`–`v6.9.7` → `v6.10.0`–`v6.11.2` ([CONCERNS.md](CONCERNS.md))  
 **Verification Gate:** `python3 scripts/verify_all.py --fail-below 95` + `python3 scripts/e2e_v630_suite.py` + Local Headless Flatpak Kodi 21.3 (Omega) & Kodi 22.0-RC2 (Piers) E2E (`scripts/test_kodi_installs.py`)
 
 ---
@@ -16,9 +16,9 @@
 
 ---
 
-## 2. Current Baseline & Verification Metrics (`v6.11.0` Quad-Addon Baseline)
+## 2. Current Baseline & Verification Metrics (`v6.11.2` Quad-Addon Baseline)
 
-- **Quad-Addon Footprint**: `4` add-ons (`plugin.video.otaku.rpdev v6.11.0` [`157` `.py`], `service.otaku.rpdev v1.3.4` [`13` `.py`, `10` AST-enforced leaves], `service.subtitles.otaku.rpdev v1.1.2` [`1` `.py`], `context.otaku.rpdev v1.0.51` [`1` runtime `.py` + `2` scripts]), **`172` tracked source files**, **`2,517` functions (`1,728` public)**, **`43` 1080i skin XMLs**, **`522` declared settings** (`431` plugin + `62` service + `29` subtitle), `SCHEMA_VERSION = '1.0.17'`, **11-row `SeriesProfileDialog`**, and the **6-category `DiagnosticsHubDialog` (`diagnostics_hub.xml`)**.
+- **Quad-Addon Footprint**: `4` add-ons (`plugin.video.otaku.rpdev v6.11.2` [`157` `.py`], `service.otaku.rpdev v1.3.4` [`13` `.py`, `10` AST-enforced leaves], `service.subtitles.otaku.rpdev v1.1.2` [`1` `.py`], `context.otaku.rpdev v1.0.51` [`1` runtime `.py` + `2` scripts]), **`172` tracked source files**, **`2,517` functions (`1,728` public)**, **`43` 1080i skin XMLs**, **`522` declared settings** (`431` plugin + `62` service + `29` subtitle), `SCHEMA_VERSION = '1.0.17'`, **11-row `SeriesProfileDialog`**, and the **6-category `DiagnosticsHubDialog` (`diagnostics_hub.xml`)**.
 - **Unified Offline Verification Gate (`python3 scripts/verify_all.py --fail-below 95`)**: **PASS**
   - **Silo 1 (`ruff`)**: `E9,F63,F7,F82,F811,F405,F541` across all **4 add-ons**, `tests/`, and `scripts/` — **0 violations**.
   - **Silo 2 (`compileall`)**: Bytecode compilation across Python 3.11–3.14 — **0 errors**.
@@ -26,13 +26,13 @@
   - **Silo 4 (`coverage`)**: **100.0% module coverage (`172/172` files)** and **`100.00%` function coverage** (`2,517/2,517` functions, `1,728/1,728` public, against mechanically enforced `--fail-below 95`) via zero-overhead PEP 669 `sys.monitoring`.
 - **Opaque-Box E2E Suite (`python3 scripts/e2e_v630_suite.py`)**: **`140/140` tests passing** (`suite_cr.py`: `72`, `suite_sp.py`: `24`, `suite_nf.py`: `24`, plus `20` inherited `test_v630_wave3_features`; see [TESTS.md](TESTS.md)).
 - **Real Headless Kodi 21.3 & 22.0-RC2 E2E (`scripts/test_kodi_installs.py`)**: `clean_audit=True` across all **4 add-ons**, `522/522` settings, `10/10` menus (`tools_menu` = 12 items), and `10/10` custom modals including `diagnostics_hub.xml`.
-- **Live Read-Only ONN `10.13.0.16` Telemetry ([CONCERNS.md](CONCERNS.md) timestamp cursor `2026-12-01 16:15:05.874` / `offset=159023`)**:
-  - `R-01` through `R-71` verified resolved across production and local E2E.
+- **Live Read-Only ONN `10.13.0.16` Telemetry ([CONCERNS.md](CONCERNS.md) timestamp cursor `2026-12-02 13:56:44.085` / `offset=420544`)**:
+  - `R-01` through `R-72` verified resolved across production and local E2E (`v6.11.2` `PRODUCTION_CONFIRMED` with `0` Otaku errors, `41/41` `100.0%` Zero-Wait hits, clean `diagnostics_hub.xml` `0` `C-36` errors, and single-mirror `animepahe.pw` scraping).
   - `C-37` hardened through `service.otaku.rpdev v1.3.4` (`10` leaves), 3-layer mid-upgrade import-race guard + zero-leak `daemon._shutdown_cleanup()` (`SettingsRouter.release_proxies()` + `gc.collect()`), and 32-bit ARM RSS/VmSize scaling (`900 MB` / `2600 MB` on `<= 2 GB` sticks; `1152 MB` RSS / `3400 MB` VmSize on `> 2500 MB` RAM devices). Only passive watch items (`C-14`, `C-35`, `C-37` live marathon telemetry confirmation) remain.
 
 ---
 
-## 3. Delivered Architecture Milestones (`v6.3.0` → `v6.11.0`)
+## 3. Delivered Architecture Milestones (`v6.3.0` → `v6.11.2`)
 
 ### 3.1 `v6.3.0` Tri-Addon Foundation & Resilience Wave (`SP-01..03`, `CR-01..05`, `NF-01..08`)
 - **Diagnostics & Asset Hygiene**: Created strictly read-only `scripts/audit_onn_logs.py` (`SP-03`), deduplicated 41 case-insensitive studio logo groups across `context.otaku.rpdev` (`530` canonical PNGs per theme, later tightened to `494` zero-slug/SHA-256 duplicates) and optimized root `poster.png`/`icon.png` assets (`CR-01`), enforced SQLite WAL vs. `?mode=ro` URI separation (`CR-02`), converted all 11 remaining `>0.5s` blocking sleeps to `control.monitor.waitForAbort()` (`CR-05`), and locked multi-addon CI/release parity (`CR-03`, `CR-04`).
@@ -123,20 +123,19 @@ flowchart LR
 
 Every feature branch and release must satisfy all five gates before tag push:
 1. **Fast Pre-Commit Gate**: `python3 scripts/qa_fast.py` passes in `< 30s` (`ruff`, `compileall`, AST/quality/doc linters [`47` tests], targeted unit tests).
-2. **Full 4-Silo Offline Gate**: `python3 scripts/verify_all.py --fail-below 65` passes across all **4 add-ons** with 0 ruff errors, 0 compileall errors, 0 project `DeprecationWarning`/`ResourceWarning`, **`1,412` `pytest` main tests**, **100% module coverage (`172/172` files)**, **`522` settings + 11-row `SeriesProfileDialog` + 6-category `DiagnosticsHubDialog` parity**, and **`>= 65%` function coverage** (currently **`78.07%`** across `2,517` functions).
+2. **Full 4-Silo Offline Gate**: `python3 scripts/verify_all.py --fail-below 95` passes across all **4 add-ons** with 0 ruff errors, 0 compileall errors, 0 project `DeprecationWarning`/`ResourceWarning`, **`1,478+` `pytest` main tests**, **100% module coverage (`172/172` files)**, **`522` settings + 11-row `SeriesProfileDialog` + 6-category `DiagnosticsHubDialog` parity**, and **`>= 95%` function coverage** (currently **`100.00%`** across `2,517/2,517` functions).
 3. **Opaque-Box E2E Suite**: `python3 scripts/e2e_v630_suite.py` passes **`140/140`** tests.
 4. **Single-Command Release & CDN Verification**: `python3 scripts/release_addon.py --bump patch --title "<Banner <=32 chars>" -m "<Bullets>"` verifies both gates in parallel, tags `--no-sign`, pushes `main` + `vX.Y.Z`, and confirms HTTP 200 on all **4 release ZIPs** on GitHub Releases and `https://kodi.repo.iamrp.dev/`.
 5. **Post-Release Passive Read-Only Telemetry**: `python3 scripts/audit_onn_logs.py --concerns docs/CONCERNS.md` confirms zero regressions across all 4 add-ons on `10.13.0.16` after standard Kodi repository auto-update.
 
 ---
 
-## 7. Forward Strategic Roadmap (Post-`v6.11.0` Backlog)
+## 7. Forward Strategic Roadmap (Post-`v6.11.2` Backlog)
 
-### 7.1 Open Forward Backlog (`NF-10`, `NF-13`)
+### 7.1 Active Engineering Sprint (`v6.12.0` — Quality Depth & Wave 4 Architecture Refactor)
+- **Option A — Quality Depth (`pytest-cov` Line/Branch Baseline + Negative-Path Hardening)**: Add `scripts/audit_branch_coverage.py` + opt-in `verify_all.py --branch-cov` line & branch coverage reporting, and harden high-risk negative/edge paths in `debrid/`, `pages/`, `player.py`, `resolver.py`, and `subtitles/`.
+- **Option B — Wave 4 Architecture Refactor**: Decompose `ui/database.py` (`4,070` lines) into `ui/db/{connection,cache,shows,mappings,watchlist,telemetry,jobs,overrides}.py` behind a 100%-compatible facade, unify torrent scraper boilerplate into `pages/torrent_base.py`, and cap `bitsearch.py` tail-latency fan-out with a per-scrape fail-fast circuit breaker.
+
+### 7.2 Open Forward Backlog (`NF-10`, `NF-13`)
 - **`NF-10` — Offline Watchlist & Metadata Snapshot Bundles**: Exportable/importable `.tar.xz` snapshot bundles containing `malSync.db`, `search.db`, and `series_overrides` for 1-click LAN migration between Kodi devices.
 - **`NF-13` — Local LAN Peer Cache Discovery (mDNS / ZeroConf)**: Opt-in read-only SQLite metadata & `mappings.db`/`anime_metadata.db` LAN peer sharing across secondary Kodi boxes on the same home subnet.
-
-### 7.2 Future Test & Coverage Expansion Targets (`>= 80.0%` from [`docs/TESTS.md`](TESTS.md))
-- **Priority 1 (`plugin.video.otaku.rpdev` routes, browsers & WindowXML dialogs)**: Expand negative/error-path and `KodiProfile('22', strict_skin_controls=True)` modal interaction coverage across `routes/tools_*.py`, `windows/{anichart,sort_select,stats_window,settings_backup,download_manager}.py`, and `pages/{debrid_cloudfiles,localfiles,torrentio,watchnixtoons2}.py`.
-- **Priority 2 (`service.otaku.rpdev` daemon & dual-DB sync branches)**: Exercise remaining `otaku_service/daemon.py` (`MultipageWorker` retry/pacing, WebPDB toggles) and `otaku_service/sync.py` (`.bak` corruption rollback edge cases) paths.
-- **Priority 3 (`service.subtitles.otaku.rpdev` & `context.otaku.rpdev/scripts/`)**: Cover direct `sys.argv` subtitle CLI dispatch, nested/corrupt `.rar`/`.7z` archive fallbacks, RO `info.db` queries, and offline unit tests for `context.otaku.rpdev/scripts/{harvest_anime_studios,generate_missing_studios}.py` to push quad-addon function coverage from **`78.07%` past `80.0%+`**.

@@ -737,8 +737,12 @@ class MalBrowser(BrowserBase):
         try:
             start_date = res['aired']['from']
             info['premiered'] = start_date[:10]
-            info['year'] = res.get('year', int(start_date[:4]))
-        except TypeError:
+            year_val = res.get('year')
+            if year_val is None and start_date and len(start_date) >= 4:
+                year_val = int(start_date[:4])
+            if year_val is not None:
+                info['year'] = year_val
+        except (TypeError, ValueError):
             pass
 
         if isinstance(res.get('score'), float):
@@ -819,8 +823,12 @@ class MalBrowser(BrowserBase):
         try:
             start_date = res['aired']['from']
             kodi_meta['premiered'] = start_date[:10]
-            kodi_meta['year'] = res.get('year', int(start_date[:4]))
-        except TypeError:
+            year_val = res.get('year')
+            if year_val is None and start_date and len(start_date) >= 4:
+                year_val = int(start_date[:4])
+            if year_val is not None:
+                kodi_meta['year'] = year_val
+        except (TypeError, ValueError):
             pass
 
         if isinstance(res.get('score'), float):

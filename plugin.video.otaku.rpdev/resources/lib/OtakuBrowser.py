@@ -328,7 +328,12 @@ class OtakuBrowser(MalBrowser):
         if mal_res and mal_res.get('aired') and mal_res['aired'].get('from'):
             start_date = mal_res['aired']['from']
             premiered = start_date[:10]
-            year = mal_res.get('year', int(start_date[:4]))
+            year = mal_res.get('year')
+            if year is None and start_date and len(start_date) >= 4:
+                try:
+                    year = int(start_date[:4])
+                except (TypeError, ValueError):
+                    year = None
         elif anilist_res and anilist_res.get('startDate'):
             start_date = anilist_res.get('startDate')
             year = start_date.get('year')
@@ -539,7 +544,11 @@ class OtakuBrowser(MalBrowser):
             if mal_res and mal_res.get('aired') and mal_res['aired'].get('from'):
                 start_date = mal_res['aired']['from']
                 kodi_meta['premiered'] = start_date[:10]
-                kodi_meta['year'] = mal_res.get('year', int(start_date[:4]))
+                year_val = mal_res.get('year')
+                if year_val is None and start_date and len(start_date) >= 4:
+                    year_val = int(start_date[:4])
+                if year_val is not None:
+                    kodi_meta['year'] = year_val
             elif anilist_res and anilist_res.get('startDate'):
                 sd = anilist_res['startDate']
                 kodi_meta['premiered'] = '{}-{:02}-{:02}'.format(sd['year'], sd['month'], sd['day'])

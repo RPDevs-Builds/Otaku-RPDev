@@ -23,10 +23,10 @@ jobs:
         python-version: ['3.11', '3.12', '3.13']
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
 
@@ -64,12 +64,12 @@ jobs:
       zip_name: ${{ steps.version_info.outputs.zip_name }}
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.12'
 
@@ -173,7 +173,7 @@ jobs:
           cd ..
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.version_info.outputs.tag_name }}
           name: Otaku RPDev ${{ steps.version_info.outputs.tag_name }}
@@ -184,7 +184,7 @@ jobs:
             dist/MD5SUMS.txt
 
       - name: Upload Build Artifacts for CDN Sync
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: addon-dist
           path: dist/
@@ -195,17 +195,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Add-on Repo (for metadata assets)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           path: addon-source
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.12'
 
       - name: Checkout Kodi CDN Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: rpdev-cdn/kodi.repo.iamrp.dev
           token: ${{ secrets.CDN_REPO_TOKEN }}
@@ -213,7 +213,7 @@ jobs:
           ref: main
 
       - name: Download Built Add-on Dist
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: addon-dist
           path: dist

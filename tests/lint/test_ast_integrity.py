@@ -814,6 +814,37 @@ class TestASTIntegrity(unittest.TestCase):
         self.assertGreaterEqual(templates_checked, 40, f"Expected >= 40 resolved template keys, got {templates_checked}")
         self.assertEqual(missing, [], f"Undeclared template setting keys detected: {missing}")
 
+    def test_no_eager_unsafe_dict_get_defaults(self):
+        """Guard against eager evaluation defects like d.get('large', d['medium']) or d.get('year', int(s[:4]))."""
+        violations = []
+        scanned = 0
+        for path in _iter_addon_py_files(include_context=True):
+            scanned += 1
+            with open(path, 'r', encoding='utf-8') as f:
+                tree = ast.parse(f.read(), filename=path)
+            for node in ast.walk(tree):
+                if not (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == 'get'
+                    and len(node.args) >= 2
+                ):
+                    continue
+                default_arg = node.args[1]
+                # Collect AST dumps of all subscripts already evaluated in the .get() receiver
+                receiver_subs = {
+                    ast.dump(sub)
+                    for sub in ast.walk(node.func.value)
+                    if isinstance(sub, ast.Subscript)
+                }
+                for sub in ast.walk(default_arg):
+                    if isinstance(sub, ast.Subscript) and ast.dump(sub) not in receiver_subs:
+                        violations.append((os.path.relpath(path, REPO_ROOT), node.lineno, ast.unparse(node)))
+                        break
+
+        self.assertGreaterEqual(scanned, 150, f"Expected >= 150 scanned files, got {scanned}")
+        self.assertEqual(violations, [], f"Eager unsafe dict.get() default subscripts detected: {violations}")
+
 
 if __name__ == '__main__':
     unittest.main()

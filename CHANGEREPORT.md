@@ -2,9 +2,9 @@
 
 **Document:** `./CHANGEREPORT.md`  
 **Reference Baseline:** Upstream [`https://github.com/Goldenfreddy0703/Otaku`](https://github.com/Goldenfreddy0703/Otaku) (v5.3.4 Release)  
-**Target Milestones:** `plugin.video.otaku.rpdev` v5.9.14 $\longrightarrow$ **v6.0.0** (original report), extended through **`v6.11.0` Quad-Addon Suite** (Sections 5–7)  
+**Target Milestones:** `plugin.video.otaku.rpdev` v5.9.14 $\longrightarrow$ **v6.0.0** (original report), extended through **`v6.11.2` Quad-Addon Suite** (Sections 5–7)  
 **Repository Branch:** `main`  
-**Last Updated:** December 1, 2026  
+**Last Updated:** December 2, 2026  
 
 ---
 
@@ -288,13 +288,13 @@ Between `v6.3.3` and **`v6.9.7`**, Otaku-RPDev completed its transition to an ac
 
 ---
 
-## 7. `v6.10.0 -> v6.11.0` Core Architecture Refactor, Upgrade Hardening & Diagnostics Hub Addendum
+## 7. `v6.10.0 -> v6.11.2` Core Architecture Refactor, Upgrade Hardening, Diagnostics Hub & 100% Coverage Addendum
 
-| Subsystem | `v6.9.7` Baseline | `v6.11.0` Verified State | Releases |
+| Subsystem | `v6.9.7` Baseline | `v6.11.2` Verified State | Releases |
 | :--- | :--- | :--- | :--- |
 | **Core Architecture & Leaf Completion** | 6 `otaku_service` leaves; monolithic `control.py`, `player.py`, `routes/tools.py` | **10 AST-enforced zero-plugin / zero-3rd-party `otaku_service` leaves** (`+ vfs`, `settings_proxy`, `http_client`, `sync`); unified `BaseWindow` (`BACK_ACTION_IDS`, `update_list_in_place`, `run_modal`), `listitem_builder.py` (`offscreen=True` + batched `addDirectoryItems`), `kodi_video_db.py`, modularized `control.py`/`player.py`/`routes/tools.py` facades, and idempotent `router.py` deduplication. | `v6.10.0` (`service v1.3.0`, `subtitles v1.1.2`) |
 | **ChangeLog, Upgrade-Race, SWIG Teardown & Widget Context** | Uncapped TextViewer props; background widget `changelog.version` race; Home widget `Container.Update` no-ops | `TextViewerXML._fit_window_property_text()` (`<= 60 KB`), deferred `changelog.version` stamping (ignoring `?content_type=video`/`?reload=...`), `is_addon_registered()` + `_import_plugin_modules()` 15s mid-upgrade retry, `SettingsRouter.cleanup()` + `sync.cleanup_proxies()` + `gc.collect()` zero-leak teardown, AniList `None`-hygiene, timestamp-primary ONN log cursors, and `context.otaku.rpdev v1.0.51` Home widget `ActivateWindow(Videos,...,return)` navigation. | `v6.10.1`–`v6.10.3` (`service v1.3.1–v1.3.3`, `context v1.0.51`) |
-| **Diagnostics Hub, Real-Time Scraper Analytics & Tools Cleanup** | 29 flat Tools Menu items (incl. 2 dead backup/restore routes); unhydrated circuit breaker dashboard; cache-hit latency pollution; 4-DB stats | Dedicated 6-category Settings-style **`DiagnosticsHubDialog`** (`diagnostics_hub.xml`, **43** 1080i skin XMLs) + pure-Python `diagnostics_telemetry.py`; hydrated `circuit_breaker.get_snapshot()` & `domains.get_failed_mirrors()`; thread-local `was_last_get_cache_hit()` separating live `scraper_analytics_v2` `p50`/`p90` & hit rates from cache hits; accurate `get_cache_breakdown()` & 6-DB telemetry/integrity; cleaned **12-item** Tools Menu; fixed `backup_settings`/`restore_settings` aliases; `open_diagnostics_hub` shortcut in `service.otaku.rpdev v1.3.4` (**522** settings). | `v6.11.0` (`service v1.3.4`) |
-| **Verification & Coverage Baseline** | `1,303` pytest + `140` E2E (`157` files, `76.91%`) | **`1,412` pytest main tests + `140` E2E tests** (`137` test files), **`172/172` (100.0%)** module coverage, **`78.07%`** function coverage (`--fail-below 65`), and **`10/10`** headless Kodi 21.3 & 22.0-RC2 modals (`clean_audit=True`). | `v6.11.0` |
+| **Diagnostics Hub, Real-Time Scraper Analytics & Live ONN Fixes** | 29 flat Tools Menu items (incl. 2 dead backup/restore routes); unhydrated circuit breaker dashboard; cache-hit latency pollution; 4-DB stats | Dedicated 6-category Settings-style **`DiagnosticsHubDialog`** (`diagnostics_hub.xml`, **43** 1080i skin XMLs) + pure-Python `diagnostics_telemetry.py`; hydrated `circuit_breaker.get_snapshot()` & `domains.get_failed_mirrors()`; thread-local `was_last_get_cache_hit()` separating live `scraper_analytics_v2` `p50`/`p90` & hit rates from cache hits; `C-36` `control.getInt()` OAuth expiry fix; `128 MB` 32-bit ARM filecache threshold; single-mirror `animepahe.pw` scraping; `debrid/__init__.py` TVDB `get_tvdb_rules()` lookup fix; cleaned **12-item** Tools Menu; `open_diagnostics_hub` shortcut in `service.otaku.rpdev v1.3.4` (**522** settings). | `v6.11.0`–`v6.11.2` (`service v1.3.4`) |
+| **Verification & 100% Coverage Baseline** | `1,303` pytest + `140` E2E (`157` files, `76.91%`) | **`1,478+` pytest main tests + `140` E2E tests**, **`172/172` (100.0%)** module coverage, **`100.00%`** function coverage (`2,517/2,517` functions; `1,728/1,728` public; gate raised `--fail-below 65 -> 95`), and **`10/10`** headless Kodi 21.3 & 22.0-RC2 modals (`clean_audit=True`). | `v6.11.2` |
 
-*Report compiled and validated by Antigravity — updated for `v6.11.0` on December 1, 2026.*
+*Report compiled and validated by Antigravity — updated for `v6.11.2` on December 2, 2026.*
