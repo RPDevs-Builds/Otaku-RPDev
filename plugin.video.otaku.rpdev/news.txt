@@ -1,7 +1,15 @@
 ========================
+[B]OTAKU RPDEV v6.11.1[/B]
+Diagnostics & Tools Polish
+========================
+
+v6.11.1 Highlights:
+  * Streamline Tools Menu to 10 ordered items
+
+--------------------------------
 [B]OTAKU RPDEV v6.11.0[/B]
 Diagnostics Hub & Tools Overhaul
-========================
+--------------------------------
 
 v6.11.0 Highlights:
   * New Diagnostics, Health & Maintenance Center: A dedicated

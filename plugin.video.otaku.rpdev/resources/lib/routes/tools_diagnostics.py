@@ -58,9 +58,9 @@ def generate_diagnostics_report():
             # Kodi filecache.memorysize can be MB (Kodi 21/22 GUI) or bytes depending on schema
             fc_mb = (fc_val / (1024.0 * 1024.0)) if fc_val > 4096 else float(fc_val)
             lines.append(f"  • Kodi File Cache: {fc_mb:.0f} MB")
-            if is_32 and fc_mb > 64:
+            if is_32 and fc_mb > 128:
                 lines.append(
-                    f"  ! [WARNING] filecache.memorysize={fc_mb:.0f} MB > 64 MB on 32-bit ARM risks std::bad_alloc OOM (C-37). Lower Kodi Video Cache to <= 64 MB."
+                    f"  ! [WARNING] filecache.memorysize={fc_mb:.0f} MB > 128 MB on 32-bit ARM risks std::bad_alloc OOM (C-37). Lower Kodi Video Cache to <= 128 MB."
                 )
     except Exception:
         pass

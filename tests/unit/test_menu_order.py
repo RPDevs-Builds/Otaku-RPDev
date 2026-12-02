@@ -184,11 +184,11 @@ class TestMenuOrder(unittest.TestCase):
             self.assertEqual(result[1][1], 'airing_calendar')
             self.assertEqual(result[2][1], 'trending')
 
-    def test_tools_menu_contains_menu_order(self):
-        """Verify _tools_menu contains the menu_order action entry."""
+    def test_tools_menu_excludes_menu_order(self):
+        """Verify _tools_menu no longer duplicates menu_order (lives in Settings -> Menu Customization)."""
         tools = Main._tools_menu()
         tool_paths = [t[1] for t in tools]
-        self.assertIn('menu_order', tool_paths)
+        self.assertNotIn('menu_order', tool_paths)
 
     def test_route_menu_order_registered(self):
         """Verify route @Route('menu_order') is registered and callable."""

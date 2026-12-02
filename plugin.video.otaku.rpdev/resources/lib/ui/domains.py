@@ -38,8 +38,6 @@ DEFAULT_DOMAINS = {
     "animepahe": "https://animepahe.pw/",
     "animepahe_mirrors": [
         "https://animepahe.pw/",
-        "https://animepahe.com/",
-        "https://animepahe.org/",
     ],
     "animekai": "https://animekai.to/",
     "anikoto": "https://anikoto.com/",

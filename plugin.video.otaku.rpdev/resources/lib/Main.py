@@ -286,18 +286,16 @@ def _search_menu():
 
 def _tools_menu():
     tools = (
-        ('Diagnostics, Health & Maintenance', 'diagnostics_hub', 'tools.png'),
-        (30069, 'setup_wizard', 'tools.png'),
         (30071, 'settings', 'open_settings_menu.png'),
         ('Background Service & Maintenance Settings', 'open_service_settings', 'open_settings_menu.png'),
         ('Subtitle Service & Providers Settings', 'open_subtitle_service_settings', 'open_settings_menu.png'),
-        (30404, 'menu_order', 'tools.png'),
+        ('Diagnostics, Health & Maintenance', 'diagnostics_hub', 'tools.png'),
+        (30070, 'change_log', 'changelog.png'),
         (30079, 'sort_select', 'sort_select.png'),
         ('Source & Codec Filtering', 'source_filter', 'tools.png'),
         (30555, 'my_cloud', 'tools.png'),
         (30078, 'download_manager', 'download_manager.png'),
-        (30070, 'change_log', 'changelog.png'),
-        ('Jump to Scene / Keymap Guide', 'scene_jump_guide', 'tools.png'),
+        (30069, 'setup_wizard', 'tools.png'),
     )
     return [(control.lang(lid) if isinstance(lid, int) else lid, path, icon, {}) for lid, path, icon in tools]
 

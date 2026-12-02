@@ -265,6 +265,40 @@ class TestDatabaseAndTelemetryCollector(unittest.TestCase):
         self.assertIn('ONLINE (HTTP 200)', res['flaresolverr_status'])
         control.setBool('fs_enable', False)
 
+    def test_token_expiry_status_reads_integer_settings_without_string_type_error(self):
+        """All *.expiry settings are type=integer; _token_expiry_status must use getInt() under strict Kodi 22 settings."""
+        with KodiProfile('22', strict_settings=True):
+            future_ts = int(time.time()) + 3600
+            control.setInt('mal.expiry', future_ts)
+            control.setInt('kitsu.expiry', 0)
+            status_mal, rem_mal = diagnostics_telemetry._token_expiry_status('mal.expiry')
+            status_kitsu, rem_kitsu = diagnostics_telemetry._token_expiry_status('kitsu.expiry')
+            self.assertEqual(status_mal, 'valid')
+            self.assertGreater(rem_mal, 3500)
+            self.assertEqual(status_kitsu, 'n/a')
+            self.assertIsNone(rem_kitsu)
+
+    def test_filecache_memorysize_128mb_32bit_arm_threshold(self):
+        """32-bit ARM filecache.memorysize <= 128 MB passes cleanly; > 128 MB triggers a warning."""
+        with patch.object(control, 'is_32bit_process', return_value=True), \
+             patch.object(control, 'get_process_memory_mb', return_value={'rss_mb': 420.0, 'vmsize_mb': 1100.0}), \
+             patch.object(control, 'jsonrpc', return_value={'result': {'value': 128}}):
+            snap_ok = diagnostics_telemetry.collect_hub_snapshot(include_network=False)
+        self.assertFalse(snap_ok['system']['filecache_warning'])
+        self.assertFalse(any('filecache.memorysize' in msg for _, msg in snap_ok['health']['issues']))
+
+        with patch.object(control, 'is_32bit_process', return_value=True), \
+             patch.object(control, 'get_process_memory_mb', return_value={'rss_mb': 420.0, 'vmsize_mb': 1100.0}), \
+             patch.object(control, 'jsonrpc', return_value={'result': {'value': 256}}):
+            snap_warn = diagnostics_telemetry.collect_hub_snapshot(include_network=False)
+        self.assertTrue(snap_warn['system']['filecache_warning'])
+        self.assertTrue(any('filecache.memorysize=256 MB > 128 MB' in msg for _, msg in snap_warn['health']['issues']))
+
+    def test_animepahe_mirrors_exclude_redundant_redirect_domains(self):
+        """animepahe.com/.org redirect to animepahe.pw; keep only animepahe.pw in default mirrors."""
+        from resources.lib.ui import domains
+        self.assertEqual(domains.DEFAULT_DOMAINS['animepahe_mirrors'], ['https://animepahe.pw/'])
+
 
 class TestDiagnosticsHubModalAndRoutes(unittest.TestCase):
     """Strict Kodi 22 WindowXML modal tests + route parity & Tools Menu cleanup tests."""
@@ -530,11 +564,23 @@ class TestDiagnosticsHubModalAndRoutes(unittest.TestCase):
             tools_diagnostics.UI_REVIEW_WINDOW('diagnostics_hub', {'category': 'databases'})
             mock_ui_open.assert_called_once_with(initial_category='databases', ui_review=True)
 
-        # Clean Tools Menu structure (12 items, no duplicates, diagnostics_hub at top)
+        # Clean Tools Menu structure (10 items in exact order, no duplicates/removed entries)
         tools_items = Main.get_menu_items('tools')
-        self.assertEqual(len(tools_items), 12)
-        self.assertEqual(tools_items[0][1], 'diagnostics_hub')
-        self.assertNotIn('browse_year_season', [u for _, u, _, _ in tools_items])
+        self.assertEqual(
+            [u for _, u, _, _ in tools_items],
+            [
+                'settings',
+                'open_service_settings',
+                'open_subtitle_service_settings',
+                'diagnostics_hub',
+                'change_log',
+                'sort_select',
+                'source_filter',
+                'my_cloud',
+                'download_manager',
+                'setup_wizard',
+            ],
+        )
 
 
 if __name__ == '__main__':

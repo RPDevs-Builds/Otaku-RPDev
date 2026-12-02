@@ -1,3 +1,7 @@
+Changelog v6.11.1 (2026-12-01):
+- Diagnostics & Tools Polish:
+  - Streamline Tools Menu to 10 ordered items
+
 Changelog v6.11.0 (2026-12-01):
 - Diagnostics, Health & Maintenance Center Modal, Real-Time Scraper Analytics Overhaul & Tools Menu Cleanup (service.otaku.rpdev v1.3.4):
   - Dedicated Settings-Style Diagnostics, Health & Maintenance Modal (`windows/diagnostics_hub.py`, `1080i/diagnostics_hub.xml`, `ui/diagnostics_telemetry.py`): Consolidated all 15+ diagnostic, telemetry, cache, database, watchlist maintenance, and backup/reset tools into a 6-category Kodi Settings-style WindowXML modal (`System Health`, `Scrapers & Mirrors`, `Databases & Storage`, `Watchlist & Sync`, `Cache & Cleanup`, `Backup & Reset`) with live top KPI cards, instant D-pad category switching via in-place `update_list_in_place()`, live in-place telemetry refresh after every action, and contextual scrollable full reports.

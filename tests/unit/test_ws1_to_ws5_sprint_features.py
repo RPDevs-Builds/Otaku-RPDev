@@ -157,14 +157,23 @@ class TestWS1MemoryWatermarkGuard(unittest.TestCase):
 
         from resources.lib.routes import tools
         fake_mem = {'rss_mb': 500.0, 'vmsize_mb': 1200.0, 'vm_peak_mb': 1300.0}
-        # RPC returns 128 MB filecache -> 32-bit recommendation must appear in returned diagnostics text
+        # RPC returns 128 MB filecache -> passes cleanly on 32-bit ARM without warning
         rpc_resp = {'result': {'value': 134217728}}
         with patch('resources.lib.ui.control.jsonrpc', return_value=rpc_resp), \
              patch('resources.lib.ui.control.get_process_memory_mb', return_value=fake_mem), \
              patch('resources.lib.ui.control.is_32bit_process', return_value=True):
             report_text = tools.generate_diagnostics_report()
             self.assertIn('Kodi File Cache: 128 MB', report_text)
-            self.assertIn('64 MB on 32-bit', report_text)
+            self.assertNotIn('[WARNING] filecache.memorysize', report_text)
+
+        # RPC returns 256 MB filecache -> 32-bit > 128 MB recommendation must appear
+        rpc_resp_256 = {'result': {'value': 268435456}}
+        with patch('resources.lib.ui.control.jsonrpc', return_value=rpc_resp_256), \
+             patch('resources.lib.ui.control.get_process_memory_mb', return_value=fake_mem), \
+             patch('resources.lib.ui.control.is_32bit_process', return_value=True):
+            report_text_256 = tools.generate_diagnostics_report()
+            self.assertIn('Kodi File Cache: 256 MB', report_text_256)
+            self.assertIn('128 MB on 32-bit', report_text_256)
 
 
 class TestWS2ConnectivityGate(unittest.TestCase):

@@ -235,17 +235,30 @@ class TestV642Hardening(unittest.TestCase):
         self.assertFalse(drawn[0]['isfolder'])
 
         tool_urls = [u for _, u, _, _ in Main.get_menu_items('tools')]
-        self.assertEqual(len(tool_urls), 12)
-        for expected in ('diagnostics_hub', 'setup_wizard', 'settings', 'source_filter', 'scene_jump_guide', 'my_cloud', 'download_manager'):
-            self.assertIn(expected, tool_urls)
-        # Duplicate Browse by Year & Season removed from Tools (remains in Search)
-        self.assertNotIn('browse_year_season', tool_urls)
+        self.assertEqual(
+            tool_urls,
+            [
+                'settings',
+                'open_service_settings',
+                'open_subtitle_service_settings',
+                'diagnostics_hub',
+                'change_log',
+                'sort_select',
+                'source_filter',
+                'my_cloud',
+                'download_manager',
+                'setup_wizard',
+            ],
+        )
+        # Removed items (Browse by Year & Season, Jump to Scene / Keymap Guide, Main Menu Items) stay excluded from Tools
+        for removed in ('browse_year_season', 'scene_jump_guide', 'menu_order'):
+            self.assertNotIn(removed, tool_urls)
         search_urls = [u for _, u, _, _ in Main.get_menu_items('search')]
         self.assertIn('browse_year_season', search_urls)
-        # Legacy routes moved into Diagnostics Hub remain directly registered in router
+        # Legacy & moved routes remain directly registered in router
         from resources.lib.ui.router import ROUTES
         registered = {r.path for r in ROUTES}
-        for moved in ('watchlist_drift_auditor', 'watchlist_telemetry', 'backup_settings', 'restore_settings', 'scraper_stats', 'database_stats'):
+        for moved in ('watchlist_drift_auditor', 'watchlist_telemetry', 'backup_settings', 'restore_settings', 'scraper_stats', 'database_stats', 'scene_jump_guide', 'menu_order'):
             self.assertIn(moved, registered)
 
         with patch('xbmc.Player.isPlayingVideo', return_value=False), \

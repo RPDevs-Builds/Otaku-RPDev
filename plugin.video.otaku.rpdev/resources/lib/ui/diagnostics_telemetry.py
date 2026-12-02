@@ -105,18 +105,14 @@ def _read_advancedsettings_flag(element_name):
 
 
 def _token_expiry_status(expiry_key):
-    """Return ('valid'|'expiring'|'expired'|'n/a', remaining_s) for an OAuth expiry setting."""
+    """Return ('valid'|'expiring'|'expired'|'n/a', remaining_s) for an integer OAuth expiry setting."""
     if not expiry_key:
         return 'n/a', None
-    raw = control.getSetting(expiry_key)
-    if not raw:
+    # All *.expiry keys in settings.xml are declared as type="integer"; use getInt() to avoid Kodi C++ Invalid setting type errors.
+    exp_int = control.getInt(expiry_key, default=0)
+    if exp_int <= 0:
         return 'n/a', None
-    try:
-        exp = float(raw)
-    except (TypeError, ValueError):
-        return 'n/a', None
-    if exp <= 0:
-        return 'n/a', None
+    exp = float(exp_int)
     rem = int(exp - time.time())
     if rem <= 0:
         return 'expired', 0
@@ -261,9 +257,9 @@ def collect_hub_snapshot(include_network=False, integrity_results=None, probe_re
         fc_val = (fc_resp or {}).get('result', {}).get('value')
         if isinstance(fc_val, (int, float)):
             fc_mb = (fc_val / (1024.0 * 1024.0)) if fc_val > 4096 else float(fc_val)
-            if is_32 and fc_mb > 64:
+            if is_32 and fc_mb > 128:
                 fc_warning = True
-                issues.append(('warn', f'Kodi filecache.memorysize={fc_mb:.0f} MB > 64 MB on 32-bit ARM'))
+                issues.append(('warn', f'Kodi filecache.memorysize={fc_mb:.0f} MB > 128 MB on 32-bit ARM'))
     except Exception:
         pass
 
