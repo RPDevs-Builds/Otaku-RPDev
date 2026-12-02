@@ -49,10 +49,11 @@ All serialized BLOB columns (`kodi_meta`, `meta_ids`, `art`, `data`) are written
 > - `season_pack_<mal_id>_<season>` — Cached verified season-pack candidate for binge reuse (`repr()` / `ast.literal_eval()`).
 > - `last_played_<mal_id>` — Last successfully played source profile (provider, quality, release title, lang, type; 720h TTL) for SmartPlay consistency.
 > - `runtime_map:<mal_id>` — Cached live AniZip/Simkl ID mapping overlay supplementing `mappings.db`.
-> - `scraper_latency_samples_v1` — Raw JSON ring buffer (up to 20 samples per provider) powering p90 `LatencyGrace` scrape deadline extensions.
+> - `scraper_latency_samples_v1` — Raw JSON ring buffer (up to 20 **live network** samples per provider; cache hits excluded via thread-local `database.was_last_get_cache_hit()`) powering p90 `LatencyGrace` scrape deadline extensions.
+> - `scraper_analytics_v2` — Compact JSON per-provider real-time analytics dict (`category`, `live_scans`, `cache_hits`, `hits`, `empty`, `errors`, `total_sources`, `live_samples` [`<= 20`], `last_latency_s`, `last_cache_hit_s`, `last_ts`, `last_status`, `last_error`) populated on every worker scan by `database.record_provider_scrape_event()` and read via `database.get_scraper_analytics_snapshot()`.
 > - `otaku_pb_failover_<mal_id>_<episode>` — Raw JSON NF-11 mid-stream failover bundle (up to 30 slimmed source candidates, `candidate_index`, `active_url`, `active_host`, `debrid_provider`, `media_type`, `saved_at`; 4h TTL), kept in SQLite to honor the 64 KB `Window(10000)` ceiling.
 >
-> *(Circuit-breaker health and mirror cooldowns live in `Window(10000)` under `otaku.circuit_breaker` and `otaku.failed_mirrors`, not in `cache.db`.)*
+> *(Circuit-breaker health and mirror cooldowns live in `Window(10000)` under `otaku.circuit_breaker` and `otaku.failed_mirrors`, hydrated cross-invoker via `circuit_breaker.get_snapshot()` and `domains.get_failed_mirrors()`. Database telemetry via `database.get_database_telemetry()` and `database.check_database_integrity()` inspects all **6** Otaku DBs: `cache.db`, `malSync.db`, `search.db`, `mappings.db`, `anime_metadata.db`, and `info.db`.)*
 
 ---
 

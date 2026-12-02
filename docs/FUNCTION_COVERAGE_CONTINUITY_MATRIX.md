@@ -2,7 +2,7 @@
 
 > **Related Docs:** [TESTING.md](TESTING.md) · [TESTS.md](TESTS.md) · [AUTOMATION.md](AUTOMATION.md) · [CORE_MODULE_SYMBOLS_AND_ROUTING.md](CORE_MODULE_SYMBOLS_AND_ROUTING.md) · [MOCK_PATCH_AND_STATE_CONTRACTS.md](MOCK_PATCH_AND_STATE_CONTRACTS.md) · [REGRESSION_VERIFICATION_MATRIX.md](REGRESSION_VERIFICATION_MATRIX.md)
 
-This document defines the exact source discovery, AST accounting, runtime tracing, denominator arithmetic, and test-quality enforcement rules governing the quad-addon repository (`plugin.video.otaku.rpdev v6.9.7`, `service.otaku.rpdev v1.2.1`, `service.subtitles.otaku.rpdev v1.1.1`, `context.otaku.rpdev v1.0.50`), alongside the live-traced coverage snapshot across all **170** runtime Python files (updated after Waves 1–3 refactoring — `ui/{listitem_builder,kodi_video_db,kodi_dialogs,system_info,playback_monitor,scrobble_dispatcher}.py`, `otaku_service/{vfs,settings_proxy,http_client,sync}.py`, and `routes/tools_{auth,db,settings,diagnostics}.py`: **`1,387` pytest tests passed**, **`170 / 170` (`100.0%`) module coverage**, **`77.39%` function coverage across `2,459` AST functions (`1,707` public)**).
+This document defines the exact source discovery, AST accounting, runtime tracing, denominator arithmetic, and test-quality enforcement rules governing the quad-addon repository (`plugin.video.otaku.rpdev v6.11.0`, `service.otaku.rpdev v1.3.4`, `service.subtitles.otaku.rpdev v1.1.2`, `context.otaku.rpdev v1.0.51`), alongside the live-traced coverage snapshot across all **172** runtime Python files (including `v6.11.0` `ui/diagnostics_telemetry.py` and `windows/diagnostics_hub.py`, plus Waves 1–3 extractions `ui/{listitem_builder,kodi_video_db,kodi_dialogs,system_info,playback_monitor,scrobble_dispatcher}.py`, `otaku_service/{vfs,settings_proxy,http_client,sync}.py`, and `routes/tools_{auth,db,settings,diagnostics}.py`: **`1,412` pytest main tests passed**, **`172 / 172` (`100.0%`) module coverage**, **`78.07%` function coverage across `2,517` AST functions (`1,728` public)**).
 
 ---
 
@@ -16,12 +16,12 @@ This document defines the exact source discovery, AST accounting, runtime tracin
 - **Pruned Directories (`L66`):** `dirs[:] = [d for d in dirs if d != '__pycache__' and d != 'scripts']`. Because `scripts/` is pruned, offline maintenance scripts such as [`context.otaku.rpdev/scripts/harvest_anime_studios.py`](../context.otaku.rpdev/scripts/harvest_anime_studios.py) are excluded from the runtime coverage denominator.
 - **Included Files (`L68`):** Every `*.py` file (including `__init__.py`, `default.py`, and `service.py` entrypoints).
 - **Dynamic Floor Assertions ([`tests/lint/test_function_coverage.py:29-55`](../tests/lint/test_function_coverage.py)):**
-  - `plugin.video.otaku.rpdev/`: `>= 135` files (live: **145**)
-  - `service.otaku.rpdev/`: `>= 4` files (live: **10**)
+  - `plugin.video.otaku.rpdev/`: `>= 135` files (live: **157**)
+  - `service.otaku.rpdev/`: `>= 4` files (live: **13**)
   - `context.otaku.rpdev/`: `>= 1` file (live: **1**)
   - `service.subtitles.otaku.rpdev/`: `>= 1` file (live: **1**)
-  - Catalog totals: `> 100` classes (live: **131**), `> 1,800` functions/methods (live: **2,395**), `> 1,400` public symbols (live: **1,673**).
-  - *(Note: Legacy module docstrings in `audit_function_coverage.py:6,12,500` and `test_function_coverage.py:17,58` still mention "139 source files"; the live implementation discovers all 4 add-ons and **157** files.)*
+  - Catalog totals: `> 100` classes, `> 1,800` functions/methods (live: **2,517**), `> 1,400` public symbols (live: **1,728**).
+  - *(Note: The live implementation discovers all 4 add-ons and **172** runtime `.py` files.)*
 
 ### 1.2 AST Symbol Counting ([`SourceFileVisitor`, `L128-172`](../scripts/audit_function_coverage.py))
 
@@ -40,7 +40,7 @@ This document defines the exact source discovery, AST accounting, runtime tracin
 - **Engine Selection (`L227-289`):** On Python 3.12+, `ExecutionTracer.start()` claims the first free PEP 669 `sys.monitoring` tool ID (`COVERAGE_ID`, `3`, `4`, `5`, `PROFILER_ID`) and registers `PY_START`, returning `sys.monitoring.DISABLE` immediately on first execution of each code object for near-zero overhead. On older runtimes or `force_settrace=True`, it chains `sys.settrace` and `threading.settrace` while preserving any outer trace hook (verified by `test_nested_settrace_tracer_preserves_outer_trace`).
 - **Module Coverage Rule (`L335-345`):** A file is marked `covered = True` if **either** any of its `get_possible_import_names(rel_path)` aliases or normalized `__file__` paths is present in `sys.modules`, **or** the tracer executed any code object inside that file.
 - **Function Hit Rule (`L375-379`):** A cataloged function is marked `hit = True` if `qualname` or `name` was recorded in `executed_qualnames` for that file, **or** any executed `co_firstlineno` falls within `[lineno, end_lineno]`.
-- **Runner Scope (`L576-598`):** `--runner pytest` (default) executes `pytest.main(['-q', '--tb=short', '-p', 'no:cacheprovider', '-p', 'no:cov', '-o', 'python_files=test_*.py', 'tests'])` — measuring the **1,303** unit/integration/lint tests (`tests/unit/`, `tests/integration/`, `tests/lint/`) without `tests/e2e_v630/suite_*.py` (which runs separately in Silo 4).
+- **Runner Scope (`L576-598`):** `--runner pytest` (default) executes `pytest.main(['-q', '--tb=short', '-p', 'no:cacheprovider', '-p', 'no:cov', '-o', 'python_files=test_*.py', 'tests'])` — measuring the **1,412** unit/integration/lint tests (`tests/unit/`, `tests/integration/`, `tests/lint/`) without `tests/e2e_v630/suite_*.py` (which runs separately in Silo 4).
 - **Exit Criteria (`L634-651`):** Passes if and only if **all three** hold: (1) `0` test failures/errors, (2) `uncovered_source_files_count == 0` (**100.0%** module coverage), and (3) `function_coverage_pct >= --fail-below` (`65.0` across CI, local verification, and release automation).
 
 ### 1.4 Auxiliary `pyproject.toml` Configuration ([`pyproject.toml`](../pyproject.toml))
@@ -51,19 +51,19 @@ This document defines the exact source discovery, AST accounting, runtime tracin
 
 ---
 
-## 2. Live Quad-Addon Coverage Snapshot (`v6.9.7` Ground Truth)
+## 2. Live Quad-Addon Coverage Snapshot (`v6.11.0` Headline & Baseline Breakdown)
 
-Measured live via `python3 scripts/audit_function_coverage.py --runner pytest --fail-below 65` (`1,303 passed`, `0 failed`, `157 / 157` files covered = **100.0%**, All Functions = **`1,842 / 2,395` (`76.91%`)**, Public Functions = **`1,245 / 1,673` (`74.42%`)**; headroom above the `65.0%` gate = **+11.91 percentage points / +285 functions**):
+Measured live at **`v6.11.0`** via `python3 scripts/audit_function_coverage.py --runner pytest --fail-below 65`: **`1,412 passed`**, **`0 failed`**, **`172 / 172` files covered (`100.0%`)**, All Functions = **`1,965 / 2,517` (`78.07%`)**, Public Functions = **`1,728` total** (headroom above the `65.0%` gate = **+13.07 percentage points / +329 functions**). *(Sub-tables 2.2–2.4 below retain the pre-Waves-1–3 baseline breakdown for historical directory deltas.)*
 
-### 2.1 Per-Add-on Breakdown (All 4 Add-ons)
+### 2.1 Per-Add-on Source Inventory (`v6.11.0`, All 4 Add-ons)
 
-| Add-on | `.py` Files | Covered Files | Classes | All Functions Hit / Total | All % | Public Hit / Total | Public % |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| `plugin.video.otaku.rpdev` | 145 | 145 (100.0%) | 126 | 1,748 / 2,282 | 76.60% | 1,197 / 1,615 | 74.12% |
-| `service.otaku.rpdev` | 10 | 10 (100.0%) | 5 | 76 / 94 | 80.85% | 44 / 53 | 83.02% |
-| `service.subtitles.otaku.rpdev` | 1 | 1 (100.0%) | 0 | 12 / 13 | 92.31% | 2 / 3 | 66.67% |
-| `context.otaku.rpdev` | 1 | 1 (100.0%) | 0 | 6 / 6 | 100.00% | 2 / 2 | 100.00% |
-| **Quad-Addon Total** | **157** | **157 (100.0%)** | **131** | **1,842 / 2,395** | **76.91%** | **1,245 / 1,673** | **74.42%** |
+| Add-on | `.py` Files | Covered Files | Total Functions | Public Functions |
+|---|---:|---:|---:|---:|
+| `plugin.video.otaku.rpdev` (`v6.11.0`) | 157 | 157 (100.0%) | 2,239 | 1,558 |
+| `service.otaku.rpdev` (`v1.3.4`) | 13 | 13 (100.0%) | 257 | 165 |
+| `service.subtitles.otaku.rpdev` (`v1.1.2`) | 1 | 1 (100.0%) | 13 | 3 |
+| `context.otaku.rpdev` (`v1.0.51`) | 1 | 1 (100.0%) | 8 | 2 |
+| **Quad-Addon Total** | **172** | **172 (100.0%)** | **2,517 (`1,965` hit · `78.07%`)** | **1,728** |
 
 ### 2.2 Per-Directory Breakdown (All 17 Source Directories)
 

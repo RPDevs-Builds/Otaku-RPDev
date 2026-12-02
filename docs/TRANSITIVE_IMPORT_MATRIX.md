@@ -1,6 +1,6 @@
 # Otaku-RPDev Transitive Import Closure, Manifest & HTTP Transport Matrix
 
-Authoritative AST-verified reference for Kodi `CPythonInvoker` import closures, quad-addon `addon.xml` `<requires>` parity, cross-addon `sys.path` reach-backs, and direct outbound HTTP transport call sites across all 4 add-ons (`plugin.video.otaku.rpdev v6.9.7`, `service.otaku.rpdev v1.2.1`, `service.subtitles.otaku.rpdev v1.1.1`, `context.otaku.rpdev v1.0.50`).
+Authoritative AST-verified reference for Kodi `CPythonInvoker` import closures, quad-addon `addon.xml` `<requires>` parity, cross-addon `sys.path` reach-backs, and direct outbound HTTP transport call sites across all 4 add-ons (`plugin.video.otaku.rpdev v6.11.0`, `service.otaku.rpdev v1.3.4`, `service.subtitles.otaku.rpdev v1.1.2`, `context.otaku.rpdev v1.0.51`).
 
 > **Related Docs:** [ARCHITECTURE.md](ARCHITECTURE.md) · [INTEGRATIONS.md](INTEGRATIONS.md) · [CORE_MODULE_SYMBOLS_AND_ROUTING.md](CORE_MODULE_SYMBOLS_AND_ROUTING.md) · [SCRAPERS_AND_EXTRACTORS.md](SCRAPERS_AND_EXTRACTORS.md) · [REGRESSION_VERIFICATION_MATRIX.md](REGRESSION_VERIFICATION_MATRIX.md) · [AGENTS.md](../AGENTS.md)
 
@@ -14,7 +14,7 @@ Every import across the 17 core modules below is classified into four buckets:
 3. **Third-Party Kodi `script.module.*`** (`bs4`, `pyqrcode`, `inputstreamhelper`, `web_pdb`, optional `chardet`)
 4. **Intra-Otaku** (`otaku_service.*`, `resources.*`, `service`)
 
-> **Zero `requests` / `urllib3` / `certifi` / `idna` / `six`:** Across all 4 add-ons (**162** runtime source files), **0** files import `requests`, `urllib3`, `certifi`, `idna`, `charset_normalizer`, or `six`. All HTTP transport uses Python stdlib `urllib.request` + `http.client` + `ssl`.
+> **Zero `requests` / `urllib3` / `certifi` / `idna` / `six`:** Across all 4 add-ons (**172** runtime source files), **0** files import `requests`, `urllib3`, `certifi`, `idna`, `charset_normalizer`, or `six`. All HTTP transport uses Python stdlib `urllib.request` + `http.client` + `ssl`.
 
 ### 1.1 `service.otaku.rpdev/` — 10 AST-Enforced Leaf Modules vs. Daemon/Entrypoint
 
@@ -56,10 +56,10 @@ Enforced mechanically by `test_zero_circular_addon_dependencies` in [`tests/lint
 
 | Add-on Manifest | Version | Extension Point(s) | Declared `<requires>` Imports | Intra-Otaku Dependencies |
 |---|---|---|---|---|
-| [`plugin.video.otaku.rpdev/addon.xml`](../plugin.video.otaku.rpdev/addon.xml) | `6.9.7` | `xbmc.python.pluginsource` (`default.py`) | `xbmc.python 3.0.1`, `script.module.beautifulsoup4`, `script.module.soupsieve` *(opt)*, `script.module.web-pdb` *(opt)*, `script.module.inputstreamhelper`, `script.module.pyqrcode`, `context.otaku.rpdev 1.0.50`, `service.subtitles.otaku.rpdev 1.1.1`, `service.otaku.rpdev 1.2.1` | Root node (imports all 3 companions; **0** cycles) |
-| [`service.otaku.rpdev/addon.xml`](../service.otaku.rpdev/addon.xml) | `1.2.1` | `xbmc.service` (`service.py`), `xbmc.python.module` (`resources/lib`) | `xbmc.python 3.0.1`, `script.module.beautifulsoup4`, `script.module.soupsieve` *(opt)*, `script.module.web-pdb` *(opt)*, `script.module.inputstreamhelper` *(opt)*, `script.module.pyqrcode` | **0** intra-Otaku imports |
-| [`service.subtitles.otaku.rpdev/addon.xml`](../service.subtitles.otaku.rpdev/addon.xml) | `1.1.1` | `xbmc.subtitle.module` (`service.py`) | `xbmc.python 3.0.1` | **0** intra-Otaku imports |
-| [`context.otaku.rpdev/addon.xml`](../context.otaku.rpdev/addon.xml) | `1.0.50` | `kodi.context.item` (`default.py`) | `xbmc.python 3.0.1` | **0** intra-Otaku imports |
+| [`plugin.video.otaku.rpdev/addon.xml`](../plugin.video.otaku.rpdev/addon.xml) | `6.11.0` | `xbmc.python.pluginsource` (`default.py`) | `xbmc.python 3.0.1`, `script.module.beautifulsoup4`, `script.module.soupsieve` *(opt)*, `script.module.web-pdb` *(opt)*, `script.module.inputstreamhelper`, `script.module.pyqrcode`, `context.otaku.rpdev 1.0.51`, `service.subtitles.otaku.rpdev 1.1.2`, `service.otaku.rpdev 1.3.4` | Root node (imports all 3 companions; **0** cycles) |
+| [`service.otaku.rpdev/addon.xml`](../service.otaku.rpdev/addon.xml) | `1.3.4` | `xbmc.service` (`service.py`), `xbmc.python.module` (`resources/lib`) | `xbmc.python 3.0.1`, `script.module.beautifulsoup4`, `script.module.soupsieve` *(opt)*, `script.module.web-pdb` *(opt)*, `script.module.inputstreamhelper` *(opt)*, `script.module.pyqrcode` | **0** intra-Otaku imports |
+| [`service.subtitles.otaku.rpdev/addon.xml`](../service.subtitles.otaku.rpdev/addon.xml) | `1.1.2` | `xbmc.subtitle.module` (`service.py`) | `xbmc.python 3.0.1` | **0** intra-Otaku imports |
+| [`context.otaku.rpdev/addon.xml`](../context.otaku.rpdev/addon.xml) | `1.0.51` | `kodi.context.item` (`default.py`) | `xbmc.python 3.0.1` | **0** intra-Otaku imports |
 
 ### 2.1 Third-Party `script.module.*` Audit: Real Kodi `CPythonInvoker` vs. Host `pytest`
 

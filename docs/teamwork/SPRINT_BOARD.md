@@ -1,13 +1,13 @@
 # Otaku-RPDev Master Sprint Board (`docs/teamwork/SPRINT_BOARD.md`)
 
-## Current Baseline Status (`v6.9.7` Quad-Addon Suite)
+## Current Baseline Status (`v6.11.0` Quad-Addon Suite)
 
 | Dimension | Verified Baseline |
 |---|---|
-| **Quad-Addon Suite** | `plugin.video.otaku.rpdev v6.9.7` · `service.otaku.rpdev v1.2.1` · `service.subtitles.otaku.rpdev v1.1.1` · `context.otaku.rpdev v1.0.50` |
-| **Schema & Surface** | `SCHEMA_VERSION = '1.0.17'` · `521` settings (`431` plugin + `61` service + `29` subtitle) · `157` source files · `42` skin XMLs |
-| **Verification Gate** | `python3 scripts/verify_all.py --fail-below 65` (`--runner pytest` default across `6` `ruff`/`compileall` target directories) + `scripts/e2e_v630_suite.py` |
-| **Test & Coverage Ledger** | `1,303` pytest main tests (`1,217` `unittest discover` / `1,376` AST defs) + `140` E2E tests · `76.91%` live function coverage (`100%` module coverage) |
+| **Quad-Addon Suite** | `plugin.video.otaku.rpdev v6.11.0` · `service.otaku.rpdev v1.3.4` · `service.subtitles.otaku.rpdev v1.1.2` · `context.otaku.rpdev v1.0.51` |
+| **Schema & Surface** | `SCHEMA_VERSION = '1.0.17'` · `522` settings (`431` plugin + `62` service + `29` subtitle) · `172` source files (`10` `otaku_service` leaves) · `43` skin XMLs (`+ diagnostics_hub.xml`) |
+| **Verification Gate** | `python3 scripts/verify_all.py --fail-below 65` (`--runner pytest` default across `6` `ruff`/`compileall` target directories) + `scripts/e2e_v630_suite.py` + headless Flatpak Kodi 21.3/22.0-RC2 (`10/10` modals) |
+| **Test & Coverage Ledger** | `1,412` pytest main tests (`1,485` AST defs across `129` test files) + `140` E2E tests · `78.07%` live function coverage (`100%` module coverage across `172/172` files) |
 | **Release Packaging** | `4` release ZIPs + staged `oxipng` lossless PNG optimization (`scripts/optimize_addon_assets.py --apply`) in `.github/workflows/release.yml` |
 | **Active Sprint** | None open — instantiate new sprint cycles from [templates/SPRINT_CYCLE_TEMPLATE.md](templates/SPRINT_CYCLE_TEMPLATE.md) |
 

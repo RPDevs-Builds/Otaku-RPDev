@@ -12,26 +12,26 @@ Otaku-RPDev ships as four coordinated Kodi add-ons (targeting Kodi 20/21 Nexus/O
 
 | Add-on ID | Current Version | Role | Entrypoint(s) & Inventory |
 |---|---|---|---|
-| `plugin.video.otaku.rpdev` | `v6.9.7` | Primary video add-on: catalogs, scrapers, debrid, player, watchlists, 8-provider subtitle engine, WindowXML UI | `default.py` (+ thin `service.py` shim); `145` `.py` modules, `42` 1080i skin XMLs, `20` window controllers, `10` settings categories (`431` settings: `312` visible + `119` level-4) |
-| `service.otaku.rpdev` | `v1.2.1` | Dedicated `xbmc.service` background daemon + shared `xbmc.python.module` leaf infrastructure (`otaku_service/*`) | `service.py`, `resources/lib/otaku_service/` (`10` `.py` files total); `3` settings categories (`61` settings: `30` `SERVICE_SETTING_IDS` + `31` actions) |
-| `service.subtitles.otaku.rpdev` | `v1.1.1` | Native Kodi `xbmc.subtitle.module` companion bridging Kodi's OSD Subtitle Settings (`Window 10153`) to Otaku's 8-provider subtitle engine + HLS render nudge | `service.py` (no `default.py`); `2` settings categories (`29` settings: `24` `SUBTITLE_SETTING_IDS` + `5` actions) |
-| `context.otaku.rpdev` | `v1.0.50` | Global `kodi.context.item` companion adding `18` widget-aware contextual actions, read-only API key store (`info.db`), and studio/genre artwork packs | `default.py`, `info.db` (table `info`); `494` deduplicated studio PNGs/style (`coloured`/`white`) + `21` genre PNGs |
+| `plugin.video.otaku.rpdev` | `v6.11.0` | Primary video add-on: catalogs, scrapers, debrid, player, watchlists, 8-provider subtitle engine, Diagnostics Hub & WindowXML UI | `default.py` (+ thin `service.py` shim); `157` `.py` modules, `43` 1080i skin XMLs, `21` window controllers, `10` settings categories (`431` settings: `312` visible + `119` level-4) |
+| `service.otaku.rpdev` | `v1.3.4` | Dedicated `xbmc.service` background daemon + shared `xbmc.python.module` leaf infrastructure (`otaku_service/*`) | `service.py`, `resources/lib/otaku_service/` (`12` `.py` files incl. `10` AST-enforced zero-plugin leaves); `3` settings categories (`62` settings: `53` visible + `9` level-4) |
+| `service.subtitles.otaku.rpdev` | `v1.1.2` | Native Kodi `xbmc.subtitle.module` companion bridging Kodi's OSD Subtitle Settings (`Window 10153`) to Otaku's 8-provider subtitle engine + HLS render nudge | `service.py` (no `default.py`, `offscreen=True` batched items); `2` settings categories (`29` settings: `28` visible + `1` level-4) |
+| `context.otaku.rpdev` | `v1.0.51` | Global `kodi.context.item` companion adding `18` widget-aware contextual actions (`ActivateWindow` on Home widgets), read-only API key store (`info.db`), and studio/genre artwork packs | `default.py`, `info.db` (table `info`); `494` deduplicated studio PNGs/style (`coloured`/`white`) + `21` genre PNGs |
 
 ```mermaid
 flowchart LR
-    KodiUI["Kodi Lists & Home Widgets"] -->|"Context Menu (18 actions)"| Context["context.otaku.rpdev v1.0.50"]
-    Context -->|"Container.Update / RunPlugin / PlayMedia"| Main["plugin.video.otaku.rpdev v6.9.7"]
-    KodiOSD["Kodi OSD Subtitle Dialog (10153)"] -->|"action=search/manualsearch/download"| SubSvc["service.subtitles.otaku.rpdev v1.1.1"]
+    KodiUI["Kodi Lists & Home Widgets"] -->|"Context Menu (18 actions)"| Context["context.otaku.rpdev v1.0.51"]
+    Context -->|"ActivateWindow / Container.Update / RunPlugin"| Main["plugin.video.otaku.rpdev v6.11.0"]
+    KodiOSD["Kodi OSD Subtitle Dialog (10153)"] -->|"action=search/manualsearch/download"| SubSvc["service.subtitles.otaku.rpdev v1.1.2"]
     SubSvc -->|"Imports subtitles/* & owns 2-category settings"| Main
     Main -->|"Reads ?mode=ro"| InfoDB["context.otaku.rpdev/info.db (API keys)"]
     Main -->|"Reads ?mode=ro"| MyVideos["Kodi MyVideos*.db (SubtitleDelay)"]
-    Svc["service.otaku.rpdev v1.2.1"] -->|"xbmc.python.module leaf infra (otaku_service/*)"| Main
+    Svc["service.otaku.rpdev v1.3.4"] -->|"10 leaf modules (otaku_service/*)"| Main
     Svc -->|"Pre-prune migration, 15m OAuth/retry loop, Otaku-Mapping-DB v2.8 sync"| Main
 ```
 
 ---
 
-## 2. `plugin.video.otaku.rpdev` — Primary Video Add-on (`v6.9.7`)
+## 2. `plugin.video.otaku.rpdev` — Primary Video Add-on (`v6.11.0`)
 
 ### 2.1 Discovery, Catalogs, Menus & Episode Enrichments
 
@@ -135,34 +135,33 @@ Orchestrated by `MetaBrowser.get_sources()` and `pages/__init__.py` (`Sources.ge
   - Stores `shows`, `episodes`, `shows_meta`, `show_data`, `watchlist_cache`, `watchlist_activity`, `anilist_enrichment`, `activities`, `series_overrides`, `scrobble_retry_queue`, and SQL view `v_watchlist_items`.
   - Conflict resolution via `watchlist.sync.conflict_policy` (`highest_progress`, `primary_wins`, `latest_updated`), persistent `scrobble_retry_queue` for HTTP 429/5xx failures (`Retry-After` + exponential backoff), **Watchlist Telemetry** (`watchlist_telemetry`), and **Cross-Watchlist Drift Auditor** (`watchlist_drift_auditor`).
 
-### 2.6 Settings Architecture, Tools & Diagnostics
+### 2.6 Settings Architecture, Diagnostics Hub & Clean Tools Menu
 
-- **10 `settings.xml` Categories in `plugin.video.otaku.rpdev`** (`431` settings: `312` visible + `119` level-4): `General`, `Providers`, `Scraping`, `Playback`, `Subtitles`, `Sort & Filter`, `Accounts`, `Watchlist`, `Menu Customization`, `Context Customization` — with 1-click shortcuts (`open_service_settings`, `open_subtitle_service_settings`) into the companion add-ons' settings dialogs and transparent 3-way routing inside `ui/control.py` (see [CONFIGURATION_GUIDE.md](CONFIGURATION_GUIDE.md)).
-- **Tools, Diagnostics & Tri-Profile Backup** (`routes/tools.py`, `ui/settings_manager.py`):
-  - `setup_wizard`, `clear_cache` (`clear_cache.xml` / `clear_scrapers_cache` / `clear_debrid_cache` / `clear_metadata_cache`), `export_settings` / `import_settings` (`settings_backup.xml`, unified tri-profile backup/restore covering all 3 settings add-ons + `series_overrides`), `vacuum_databases`, `check_db_integrity`, `rebuild_database`, `database_stats`, `scraper_stats`, `system_health_diagnostics` (`textviewer.xml`, including `Correlated Metadata` row), `inspect_mappings/*`, `completed_sync`, `clean_settings`, `toggleLanguageInvoker`, `toggle_ipv6`, `toggle_http2`, `webpdb_trace`, `ui_review_window/*`.
+- **10 `settings.xml` Categories in `plugin.video.otaku.rpdev`** (`431` settings: `312` visible + `119` level-4): `General`, `Providers`, `Scraping`, `Playback`, `Subtitles`, `Sort & Filter`, `Accounts`, `Watchlist`, `Menu Customization`, `Context Customization` — with 1-click shortcuts (`open_service_settings`, `open_subtitle_service_settings`) into companion settings dialogs and transparent 3-way routing inside `ui/control.py` (see [CONFIGURATION_GUIDE.md](CONFIGURATION_GUIDE.md)).
+- **Dedicated Settings-Style Diagnostics, Health & Maintenance Center** (`windows/diagnostics_hub.py`, `diagnostics_hub.xml`, `ui/diagnostics_telemetry.py`, `@multi_route('diagnostics_hub', 'diagnostics_hub/*')`):
+  - **6 Live Categories** (`System Health`, `Scrapers & Mirrors`, `Databases & Storage`, `Watchlist & Sync`, `Cache & Cleanup`, `Backup & Reset`) with 3 live KPI tiles per category, instant D-pad category switching via `update_list_in_place()`, live in-place refresh after every maintenance action, and contextual scrollable full reports.
+  - **Real-Time Scraper Analytics & 6-DB Telemetry**: Hydrates cross-invoker `circuit_breaker.get_snapshot()` and `domains.get_failed_mirrors()`, separates live network scrapes (`scraper_analytics_v2`: `p50`/`p90`, hit rate, empty, errors, sources) from cache hits via `database.was_last_get_cache_hit()`, reports accurate cache splits (`get_cache_breakdown()`), and covers all **6** SQLite databases (`cache.db`, `malSync.db`, `search.db`, `mappings.db`, `anime_metadata.db`, `info.db`).
+- **Clean 12-Item Tools Menu & Legacy Route Parity** (`Main.py:_tools_menu()`, `routes/tools_{auth,db,settings,diagnostics}.py`, `ui/settings_manager.py`):
+  - Slimmed from 29 flat entries to **12** daily-use items (`Diagnostics, Health & Maintenance`, `Setup Wizard`, 3 Settings shortcuts, `Customize Menus`, `Sort Options`, `Source & Codec Filtering`, `My Cloud`, `Download Manager`, `ChangeLog & News`, `Jump to Scene / Keymap Guide`), removing duplicate `Browse by Year & Season` (remains in **Search**) while keeping 100% of legacy `plugin://` routes registered (`system_health_diagnostics` opens the Hub by default with `?legacy=true` fallback, and `backup_settings`/`restore_settings` alias `export_settings`/`import_settings`).
 
 ---
 
-## 3. `service.otaku.rpdev` — Background Service & Shared Infrastructure (`v1.2.1`)
+## 3. `service.otaku.rpdev` — Background Service & Shared Infrastructure (`v1.3.4`)
 
-Dedicated `xbmc.service` daemon and `xbmc.python.module` shared library (`10` `.py` files: `service.py` + `resources/lib/otaku_service/{__init__,circuit_breaker,connectivity,daemon,metrics,migration,safe_json,sqlite_pool,sync}.py`):
+Dedicated `xbmc.service` daemon and `xbmc.python.module` shared library (`13` `.py` files: `service.py` + `resources/lib/otaku_service/{__init__,daemon,circuit_breaker,connectivity,http_client,metrics,migration,safe_json,settings_proxy,sqlite_pool,sync,vfs}.py`):
 
 - **Zero-Plugin-Import Leaf Infrastructure (`xbmc.python.module`)**:
-  - Houses `metrics.py` (`OTAKU_METRIC`), `safe_json.py`, `connectivity.py` (`ConnectivityGate` + `bypass_connectivity_gate()`), `circuit_breaker.py` (`AdaptiveCircuitBreaker`), `sqlite_pool.py` (thread-local WAL/RO SQLite pool), and `migration.py` — AST-verified for zero imports from `plugin.video.otaku.rpdev`.
-- **Safe Upgrade Startup & Deterministic Shutdown (`service.py`, `otaku_service/daemon.py`)**:
-  - Runs self-contained pre-prune raw-XML settings migration (`30` `SERVICE_SETTING_IDS` + `24` `SUBTITLE_SETTING_IDS`) before orphaned-settings pruning.
-  - Waits up to **30s** (`1s` abort-responsive ticks) with `_locate_otaku_plugin_path(require_registered=True)` until Kodi's `AddonManager` registers `plugin.video.otaku.rpdev`, preventing upgrade-time `Unknown addon id` exceptions.
-  - Runs startup maintenance (`load_settings()`, `process_context()`, `SyncDatabase()`, proactive OAuth refresh, daily `Otaku-Mapping-DB` v2.8 `mappings.db` + `anime_metadata.db` ETag/SHA-256/`PRAGMA quick_check(1)`/`.bak` sync via `otaku_service.sync`, `domains.refresh_domains`, and `MultipageWorker`).
-  - 15-minute standby-aware loop (`NF-16`), live settings mtime/size watchers bumping `otaku.service_settings_epoch` & `otaku.subtitle_settings_epoch`, and hardware-aware 32-bit ARM `MemoryWatermarkGuard` (`900 MB` RSS / `2600 MB` VmSize on `<= 2500 MB` RAM sticks, auto-scaling to `1152 MB` RSS / `3400 MB` VmSize on `> 2500 MB` RAM `3 GB+` hosts).
-  - `<2s` deterministic shutdown teardown joining workers, running passive WAL checkpoints, closing the SQLite pool, and calling `control.release_kodi_proxies()` + releasing `svc_monitor` to eliminate lingering SWIG wrapper warnings.
-- **Dedicated 3-Category Settings (`61` settings: `30` `SERVICE_SETTING_IDS` + `31` actions)**:
-  - `Cache & Database`, `Maintenance`, and `Solvers, Network & Debug` — accessible via *Tools → Background Service & Maintenance Settings* or *Settings → General → Setup Wizard*.
+  - Houses **10** AST-enforced zero-plugin / zero-3rd-party leaves (`migration`, `metrics`, `safe_json`, `connectivity`, `circuit_breaker`, `sqlite_pool`, `vfs`, `settings_proxy`, `http_client`, `sync`).
+- **Safe Upgrade Startup & Zero-Leak SWIG Shutdown (`service.py`, `otaku_service/daemon.py`)**:
+  - Runs self-contained pre-prune raw-XML settings migration (`30` `SERVICE_SETTING_IDS` + `24` `SUBTITLE_SETTING_IDS`), waits up to **30s** for `AddonManager` registration (`is_addon_registered()`), retries plugin imports for up to **15s** via `_import_plugin_modules()` during simultaneous quad-addon swaps, and cleans up `SettingsRouter` + `sync` proxies + `gc.collect()` on `<2s` shutdown.
+- **Dedicated 3-Category Settings (`62` settings: `53` visible + `9` level-4)**:
+  - `Cache & Database`, `Maintenance` (featuring top-level `Open Diagnostics, Health & Maintenance Center` action `open_diagnostics_hub`), and `Solvers, Network & Debug`.
 
 ---
 
-## 4. `service.subtitles.otaku.rpdev` — Native Subtitle Companion (`v1.1.1`)
+## 4. `service.subtitles.otaku.rpdev` — Native Subtitle Companion (`v1.1.2`)
 
-Bridges Kodi's built-in OSD **Subtitle settings → Download subtitle** (`Window 10153` / `DialogSubtitles.xml`) directly into `plugin.video.otaku.rpdev`'s 8-provider subtitle engine (`service.subtitles.otaku.rpdev/service.py`; `xbmc.subtitle.module`, no `default.py`):
+Bridges Kodi's built-in OSD **Subtitle settings → Download subtitle** (`Window 10153` / `DialogSubtitles.xml`) directly into `plugin.video.otaku.rpdev`'s 8-provider subtitle engine (`service.subtitles.otaku.rpdev/service.py`; `xbmc.subtitle.module`, no `default.py`, `offscreen=True` batched directory items):
 
 - **3 Supported Actions**:
   - `action=search`: parses player/video metadata and queries all **8** enabled providers in parallel (isolated with `client.bypass_connectivity_gate()`, Season Pack demotion, and `S1E21+` multi-season search).
@@ -170,17 +169,18 @@ Bridges Kodi's built-in OSD **Subtitle settings → Download subtitle** (`Window
   - `action=download`: downloads, extracts archives (`zip`/`rar`/`7z`/`xz` with episode matching), validates/normalizes subtitles, stages them in `service.subtitles.otaku.rpdev`'s own profile `temp/` folder (`g_directoryCache` safe), and triggers `_nudge_hls_subtitle_render(delay_s=0.35)` (`showSubtitles(True)` + `-0.25s` micro-seek when `cur_t > 5.0`) so `inputstream.adaptive` HLS renders manually downloaded subtitles immediately.
 - **Rich Kodi OSD ListItem Metadata** (`create_subtitle_listitem`):
   - Native Kodi `SYNC` badge (`sync='true'`) for hash/release/auto-identified matches, `CC` badge (`hearing_imp='true'`) for SDH subtitles, country flag icon (`thumb`), 0–5 star rating (`icon`), and `[AUTO • Reason]` / `[MANUAL]` labels in `label2`.
-- **Dedicated 2-Category Settings (`29` settings: `24` `SUBTITLE_SETTING_IDS` + `5` actions)**:
+- **Dedicated 2-Category Settings (`29` settings: `28` visible + `1` level-4)**:
   - Owns `Subtitle Service` (engine toggles, SDH stripping, chapter calibration, chardet, timeout, results limit, Set Kodi Default, Manual Search) and `Subtitle Providers` (all 8 provider toggles & credentials/API keys), synced automatically with `plugin.video.otaku.rpdev` via `control.py` 3-way routing and `otaku.subtitle_settings_epoch`.
 
 ---
 
-## 5. `context.otaku.rpdev` — Global Context Menu Companion (`v1.0.50`)
+## 5. `context.otaku.rpdev` — Global Context Menu Companion (`v1.0.51`)
 
 Standalone `kodi.context.item` add-on (`context.otaku.rpdev/addon.xml`, `default.py`) exposing Otaku actions across in-addon lists **and** Kodi Home Screen widgets:
 
-- **Widget & External Library Resolution** (`_resolve_widget_mal_id`, `_extract_watch_target`, `get_video_info`):
+- **Widget & External Library Resolution** (`_resolve_widget_mal_id`, `_open_plugin_directory`, `_extract_watch_target`, `get_video_info`):
   - Resolves `mal_id`, `episode`, artwork, and metadata from InfoTag `UniqueIDs` (`mal_id`/`mal`), `ListItem` properties (`mal_id`, `otaku.mal_id`), or URL query parameters — enabling context actions on skin widgets outside `plugin://plugin.video.otaku.rpdev/` with safe no-op guarding on non-Otaku `videodb://` items.
+  - Uses `ActivateWindow(Videos,<url>,return)` for directory context actions (`getwatchorder`, `findrecommendations`, `findrelations`, `viewreviews`) launched from Home widgets (`Window != 10025`), `Container.Update(...)` inside `MyVideoNav`, and `RunPlugin(...)` for modal actions (`viewstatistics`).
 - **18 Contextual Actions** (toggled via `Window(home)` properties synced by `control.process_context()`, including `context.otaku.seriesprofile`; release-group pinning & exclusion are consolidated inside *Series Playback Profile*):
   - **Discovery & Info (6)**: `findrecommendations`, `findrelations`, `getwatchorder`, `viewreviews`, `viewstatistics`, `inspectmappings`
   - **Watchlist & Progress (5)**: `watchlist`, `markedaswatched`, `markedasunwatched`, `markpreviouswatched`, `logout`
@@ -202,5 +202,5 @@ Quick reference for scoping new features or diagnosing existing subsystems:
 - **Adding a Setting Across the Quad-Addon Split**: Place playback/catalog/provider/watchlist settings in `plugin.video.otaku.rpdev/resources/settings.xml`, daemon/cache/maintenance/solver settings in `service.otaku.rpdev/resources/settings.xml` (+ `otaku_service/migration.py:SERVICE_SETTING_SPECS`), and online subtitle engine/provider settings in `service.subtitles.otaku.rpdev/resources/settings.xml` (+ `otaku_service/migration.py:SUBTITLE_SETTING_SPECS`).
 - **Adding a Context Menu Action**: Add `<item>` in `context.otaku.rpdev/addon.xml`, dispatch in `context.otaku.rpdev/default.py`, and register the visibility toggle in `plugin.video.otaku.rpdev/resources/settings.xml` + `control.process_context()`.
 - **Extending Per-Series Overrides**: Add column in `SyncDatabase._ensure_column_migrations()` (`ui/database_sync.py`), bump `SCHEMA_VERSION`, update `set_series_override()` (`ui/database.py`), add `_FIELD_SPECS` entry in `windows/series_profile.py`, and include in `ui/settings_manager.py` backup/restore.
-- **Adding a Skin Overlay Variant**: Place `playing_next_<skin>.xml` / `skip_intro_<skin>.xml` / `skip_outro_<skin>.xml` under `resources/skins/Default/1080i/` (`42` templates currently) and wire skin detection in `ui/player.py`.
-- **Key Guardrails**: Keep `AGENTS.md` `< 22,000` bytes, enforce zero plugin imports in `otaku_service` leaf modules, maintain Kodi 20/21/22 dual compatibility (`InfoTagVideo`, non-null SWIG strings), keep `news.txt` dividers `<= 32` chars, and run `python3 scripts/verify_all.py --fail-below 65` (`1,303` pytest + `140` E2E tests, `157/157` files / `76.91%` live function coverage) before committing/releasing.
+- **Adding a Skin Overlay Variant**: Place `playing_next_<skin>.xml` / `skip_intro_<skin>.xml` / `skip_outro_<skin>.xml` under `resources/skins/Default/1080i/` (`43` templates currently) and wire skin detection in `ui/player.py`.
+- **Key Guardrails**: Keep `AGENTS.md` `< 22,000` bytes, enforce zero plugin/3rd-party imports in all 10 `otaku_service` leaf modules, maintain Kodi 20/21/22 dual compatibility (`InfoTagVideo`, non-null SWIG strings), keep `news.txt` dividers `<= 32` chars, and run `python3 scripts/verify_all.py --fail-below 65` (`1,412` pytest + `140` E2E tests, `172/172` files / `78.07%` live function coverage) before committing/releasing.

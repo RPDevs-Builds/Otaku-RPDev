@@ -1,6 +1,6 @@
 # Otaku-RPDev 4-Tier Testing & QA Process (`docs/teamwork/TESTING_PROCESS.md`)
 
-Defines the mandatory 4-tier verification pipeline for the **Otaku-RPDev Quad-Addon Suite (`v6.9.7`)** (`plugin.video.otaku.rpdev v6.9.7`, `service.otaku.rpdev v1.2.1`, `service.subtitles.otaku.rpdev v1.1.1`, `context.otaku.rpdev v1.0.50`), enforcing strict separation between the local headless Kodi 21/22 E2E test bed and passive read-only ONN `10.13.0.16` telemetry review.
+Defines the mandatory 4-tier verification pipeline for the **Otaku-RPDev Quad-Addon Suite (`v6.11.0`)** (`plugin.video.otaku.rpdev v6.11.0`, `service.otaku.rpdev v1.3.4`, `service.subtitles.otaku.rpdev v1.1.2`, `context.otaku.rpdev v1.0.51`), enforcing strict separation between the local headless Kodi 21/22 E2E test bed and passive read-only ONN `10.13.0.16` telemetry review.
 
 ---
 
@@ -45,7 +45,7 @@ python3 scripts/e2e_v630_suite.py
 ```
 - **Silo 1 (`ruff`)**: `ruff check --select E9,F63,F7,F82,F811,F405,F541` across all **6 target directories**: `plugin.video.otaku.rpdev`, `context.otaku.rpdev`, `service.subtitles.otaku.rpdev`, `service.otaku.rpdev`, `tests`, `scripts`.
 - **Silo 2 (`compileall`)**: Bytecode syntax validation across all **6 target directories**.
-- **Silo 3 & 4 (`unittest+cov` single-pass PEP 669 on Python 3.12+; split suite + coverage on 3.11)**: Full offline suite via `--runner pytest` default (`--runner unittest` fallback) covering **`1,303` pytest main tests** (`1,217` `unittest discover` / `1,376` AST defs) + **`140` E2E tests** via `scripts/e2e_v630_suite.py` with `-W error::DeprecationWarning:resources -W error::ResourceWarning:resources`, and `scripts/audit_function_coverage.py --fail-below 65` enforcing **100% module coverage** (`157` source files) and **`>= 65.0%` function coverage** (live `v6.9.7` baseline: **`76.91%`**).
+- **Silo 3 & 4 (`unittest+cov` single-pass PEP 669 on Python 3.12+; split suite + coverage on 3.11)**: Full offline suite via `--runner pytest` default (`--runner unittest` fallback) covering **`1,412` pytest main tests** (`1,485` AST defs across `129` test files) + **`140` E2E tests** via `scripts/e2e_v630_suite.py` with `-W error::DeprecationWarning:resources -W error::ResourceWarning:resources`, and `scripts/audit_function_coverage.py --fail-below 65` enforcing **100% module coverage** (`172` source files) and **`>= 65.0%` function coverage** (live `v6.11.0` baseline: **`78.07%`**).
 
 ---
 
@@ -56,9 +56,9 @@ python3 scripts/test_kodi_installs.py --versions 21 22 --mode hermetic
 ```
 Verifies all 15 runtime E2E gates inside real isolated Kodi 21 and Kodi 22 Flatpak instances under `xvfb-run`:
 1. **Quad-addon installation & manifest registration** (`plugin.video.otaku.rpdev`, `service.otaku.rpdev`, `context.otaku.rpdev`, `service.subtitles.otaku.rpdev`), including `Addons.GetAddonDetails` validation for both `plugin.video.otaku.rpdev` and `service.otaku.rpdev` plus `xbmc.subtitle.module` registration and default TV/movie binding for `service.subtitles.otaku.rpdev`.
-2. **C++ `CAddonSettings` deserialization** & Flatpak external + inside-Kodi `/probe_settings` verification across all **`521` declared settings** (`431` plugin + `61` service + `29` subtitle across 3 `settings.xml` files) with `0` `Invalid setting type` errors.
-3. Core directory navigation across all 10 primary menus.
-4. Modal `WindowXML` lifecycle across 8 custom dialogs with `0` focus or SWIG director leaks.
+2. **C++ `CAddonSettings` deserialization** & Flatpak external + inside-Kodi `/probe_settings` verification across all **`522` declared settings** (`431` plugin + `62` service + `29` subtitle across 3 `settings.xml` files) with `0` `Invalid setting type` errors.
+3. Core directory navigation across all 10 primary menus (`tools_menu` = 12 items).
+4. Modal `WindowXML` lifecycle across **10** custom dialogs (including `diagnostics_hub.xml`) with `0` focus or SWIG director leaks.
 5. Browser backends (`OtakuBrowser`, `MalBrowser`, `AniListBrowser`) & search.
 6. Episode listing, filler/recap badges, and `InfoTagVideo` population.
 7. Spoiler shield image masking.

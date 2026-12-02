@@ -5,7 +5,7 @@ description: >-
   scripts/audit_onn_logs.py, canonical concern taxonomy (C-06, C-11, C-14,
   C-34..C-38), quad-addon version tracking (incl. service.otaku.rpdev),
   two-stage concern graduation (FIXED_VERIFIED_LOCAL_E2E -> PRODUCTION_CONFIRMED),
-  and local headless Kodi 21/22 verification across all 521 settings.
+  and local headless Kodi 21/22 verification across all 522 settings.
 ---
 
 # Otaku-RPDev Read-Only ONN Log Review & Local Kodi 21/22 Verification
@@ -43,7 +43,7 @@ Verify all fixes strictly in local Flatpak Kodi 21 (`21.3-Omega`) & Kodi 22 (`22
 ```bash
 python3 scripts/test_kodi_installs.py --versions 21 22 --mode hermetic
 ```
-Audit the local E2E output for all **4 add-ons** enabled (`plugin.video.otaku.rpdev`, `service.otaku.rpdev`, `context.otaku.rpdev`, `service.subtitles.otaku.rpdev`), `10/10` menus, `8/8` modals, all **`521` settings across 3 `settings.xml` files** (`431` plugin + `61` service + `29` subtitle), `Mock/Chapters` playback, clean shutdown `< 20s`, and `clean_audit=True` (`0` tracebacks / `Invalid setting type` / SWIG leaks).
+Audit the local E2E output for all **4 add-ons** enabled (`plugin.video.otaku.rpdev`, `service.otaku.rpdev`, `context.otaku.rpdev`, `service.subtitles.otaku.rpdev`), `10/10` menus (`tools_menu` = 12 items), `10/10` modals (incl. `diagnostics_hub.xml`), all **`522` settings across 3 `settings.xml` files** (`431` plugin + `62` service + `29` subtitle), `Mock/Chapters` playback, clean shutdown `< 20s`, and `clean_audit=True` (`0` tracebacks / `Invalid setting type` / SWIG leaks).
 
 ## 4. Two-Stage Concern Graduation & Release
 1. **`FIXED_VERIFIED_LOCAL_E2E`**: Earned after regression tests + `python3 scripts/verify_all.py --fail-below 65` + `scripts/e2e_v630_suite.py` + `scripts/test_kodi_installs.py --versions 21 22 --mode hermetic` pass locally.

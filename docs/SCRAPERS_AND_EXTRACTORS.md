@@ -17,6 +17,9 @@ This playbook documents the implementation contracts, anti-bot fallbacks, mirror
   - **Full Discovery Modes (`source_select=True` vs `rescrape=True`)**:
     - Both enforce a **`30s`** deadline and disable early termination and `LatencyGrace`.
     - **`rescrape=True` additionally** resets `AdaptiveCircuitBreaker` (`circuit_breaker.reset()`), clears negative mirror cooldowns (`domains.clear_mirror_failures()`), and bypasses per-provider `database.get()` and local `debrid_cache` reads so every enabled scraper and mirror runs completely fresh.
+- **Real-Time Analytics & Cross-Invoker Hydration (`v6.11.0`)**:
+  - Every worker (`_torrent_sources_worker`, `_hoster_sources_worker`, `_embed_sources_worker`) inspects thread-local `database.was_last_get_cache_hit()` and calls `database.record_provider_scrape_event(provider, elapsed_s, cache_hit=..., source_count=..., error=..., category=...)`, writing compact JSON to `scraper_analytics_v2` (strictly keeping cache hits out of live `p50`/`p90` latency buffers).
+  - Dashboards (`database.get_scraper_metrics_report()`, `DiagnosticsHubDialog`) always hydrate persisted cross-invoker state via `circuit_breaker.get_snapshot()` and `domains.get_failed_mirrors()`, and `database.clear_scraper_metrics()` resets breakers, mirror cooldowns, latency/analytics buffers, and provider cache entries together.
 
 ---
 

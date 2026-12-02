@@ -1,6 +1,6 @@
 # Otaku-RPDev End-User Configuration Guide & Best Practices
 
-Welcome to the **Otaku-RPDev Configuration Guide** (`v6.9.7` quad-addon suite). This handbook explains all **15 settings categories (521 settings)** organized cleanly across the three configurable add-ons (`plugin.video.otaku.rpdev`, `service.otaku.rpdev`, and `service.subtitles.otaku.rpdev`), tuned hardware presets, and safety guidelines for advanced tuning options so you get maximum reliability without breaking your setup.
+Welcome to the **Otaku-RPDev Configuration Guide** (`v6.11.0` quad-addon suite). This handbook explains all **15 settings categories (522 settings)** organized cleanly across the three configurable add-ons (`plugin.video.otaku.rpdev`, `service.otaku.rpdev`, and `service.subtitles.otaku.rpdev`), tuned hardware presets, and safety guidelines for advanced tuning options so you get maximum reliability without breaking your setup.
 
 > **Related Docs:** [README.md](../README.md) · [FEATURES.md](FEATURES.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [DATA_MODELS_AND_STATE.md](DATA_MODELS_AND_STATE.md)
 
@@ -12,7 +12,7 @@ Welcome to the **Otaku-RPDev Configuration Guide** (`v6.9.7` quad-addon suite). 
    - [Low-RAM / Streaming Stick Preset (FireStick, Onn TV, 1GB–2GB RAM)](#low-ram--streaming-stick-preset-firestick-onn-tv-1gb2gb-ram)
    - [Mid-Range 3GB Android TV Box Preset (Onn 4K Pro, 3GB 32-Bit ARM)](#mid-range-3gb-android-tv-box-preset-onn-4k-pro-3gb-32-bit-arm)
    - [High-Performance / Power User Preset (Nvidia Shield Pro, PC, 4GB+ RAM)](#high-performance--power-user-preset-nvidia-shield-pro-pc-4gb-ram)
-3. [Part A: `plugin.video.otaku.rpdev` (`v6.9.7`) — 10 Categories](#3-part-a-pluginvideootakurpdev-v697--10-categories)
+3. [Part A: `plugin.video.otaku.rpdev` (`v6.11.0`) — 10 Categories](#3-part-a-pluginvideootakurpdev-v6110--10-categories)
    - [Category 1: General](#category-1-general)
    - [Category 2: Providers](#category-2-providers)
    - [Category 3: Scraping](#category-3-scraping)
@@ -23,11 +23,11 @@ Welcome to the **Otaku-RPDev Configuration Guide** (`v6.9.7` quad-addon suite). 
    - [Category 8: Watchlist (Sync & Trackers)](#category-8-watchlist-sync--trackers)
    - [Category 9: Menu Customization](#category-9-menu-customization)
    - [Category 10: Context Customization & Per-Series Profiles](#category-10-context-customization--per-series-profiles)
-4. [Part B: `service.otaku.rpdev` (`v1.2.1`) — 3 Categories](#4-part-b-serviceotakurpdev-v121--3-categories)
+4. [Part B: `service.otaku.rpdev` (`v1.3.4`) — 3 Categories](#4-part-b-serviceotakurpdev-v134--3-categories)
    - [Category 11: Cache & Database](#category-11-cache--database)
    - [Category 12: Maintenance, Diagnostics & Storage](#category-12-maintenance-diagnostics--storage)
    - [Category 13: Solvers, Network & Debug](#category-13-solvers-network--debug)
-5. [Part C: `service.subtitles.otaku.rpdev` (`v1.1.1`) — 2 Categories](#5-part-c-servicesubtitlesotakurpdev-v111--2-categories)
+5. [Part C: `service.subtitles.otaku.rpdev` (`v1.1.2`) — 2 Categories](#5-part-c-servicesubtitlesotakurpdev-v112--2-categories)
    - [Category 14: Subtitle Service](#category-14-subtitle-service)
    - [Category 15: Subtitle Providers (8 Providers)](#category-15-subtitle-providers-8-providers)
 6. [Advanced Tuning Danger Zones (How Not to Break Your Setup)](#6-advanced-tuning-danger-zones-how-not-to-break-your-setup)
@@ -43,10 +43,10 @@ Welcome to the **Otaku-RPDev Configuration Guide** (`v6.9.7` quad-addon suite). 
 
 ## 1. Quad-Addon Settings Architecture Overview
 
-To keep each add-on's settings menu responsive and stay well inside Kodi's localization string budgets, Otaku-RPDev splits its **15 settings categories (521 declared settings)** across three add-ons—while keeping **1-click shortcuts**, **zero-loss automatic upgrade migration** (`otaku_service/migration.py`), **instant cross-addon sync** (`otaku.service_settings_epoch` / `otaku.subtitle_settings_epoch`), and **unified tri-profile Backup & Restore**:
+To keep each add-on's settings menu responsive and stay well inside Kodi's localization string budgets, Otaku-RPDev splits its **15 settings categories (522 declared settings)** across three add-ons—while keeping **1-click shortcuts**, **zero-loss automatic upgrade migration** (`otaku_service/migration.py`), **instant cross-addon sync** (`otaku.service_settings_epoch` / `otaku.subtitle_settings_epoch`), and **unified tri-profile Backup & Restore**:
 
 ```text
-plugin.video.otaku.rpdev (v6.9.7) — 10 Categories (431 settings: 312 visible + 119 level-4)
+plugin.video.otaku.rpdev (v6.11.0) — 10 Categories (431 settings: 312 visible + 119 level-4)
 ├── 1. General               ── Setup Wizard, service settings shortcut, titles, views, artwork, widgets, Language Invoker
 ├── 2. Providers             ── Torrent trackers, Easynews Usenet, and direct embed hosters (incl. GogoAnime & AnimePahe)
 ├── 3. Scraping              ── Concurrency, timeouts, auto-try-next, uncached torrents, cloud inspection, local files
@@ -56,15 +56,15 @@ plugin.video.otaku.rpdev (v6.9.7) — 10 Categories (431 settings: 312 visible +
 ├── 7. Accounts              ── 7 Debrid/Usenet authorizations + Debrid Quota Guard & Lazy Cache Probe
 ├── 8. Watchlist             ── Native 4-tracker sync (AniList, Kitsu, MAL, Simkl), conflict policy, pagination, Trakt bridge
 ├── 9. Menu Customization    ── Reorder/toggle Main, Sub, and Genre menus across all 8 content types
-└── 10. Context Customization── Toggle context.otaku.rpdev (v1.0.50) actions across lists & Home Screen widgets
+└── 10. Context Customization── Toggle context.otaku.rpdev (v1.0.51) actions across lists & Home Screen widgets
 
-service.otaku.rpdev (v1.2.1) — 3 Categories (61 settings: 30 SERVICE_SETTING_IDS + 31 actions)
+service.otaku.rpdev (v1.3.4) — 3 Categories (62 settings: 30 SERVICE_SETTING_IDS + 32 actions, 53 visible + 9 level-4)
    ↳ Open via Tools → Background Service & Maintenance Settings, or Settings → General → Setup Wizard
 ├── 11. Cache & Database     ── Cache TTLs, SQLite performance PRAGMAs, selective purges, HiAnime domain refresh
-├── 12. Maintenance          ── DB/scraper diagnostics, 32-bit memory watermark, standby throttling, dual DB sync, backups
+├── 12. Maintenance          ── Diagnostics Hub shortcut (open_diagnostics_hub), DB/scraper diagnostics, 32-bit memory watermark, standby throttling, dual DB sync, backups
 └── 13. Solvers, Network & Debug ── FlareSolverr, Megacloud solver, IPv6/HTTP2 toggles, Web-PDB debugger
 
-service.subtitles.otaku.rpdev (v1.1.1) — 2 Categories (29 settings: 24 SUBTITLE_SETTING_IDS + 5 actions)
+service.subtitles.otaku.rpdev (v1.1.2) — 2 Categories (29 settings: 24 SUBTITLE_SETTING_IDS + 5 actions)
    ↳ Open via Tools → Subtitle Service & Providers Settings, or Settings → Subtitles
 ├── 14. Subtitle Service     ── Master toggle, auto-search/download, SDH stripping, chapter calibration, chardet, Kodi default
 └── 15. Subtitle Providers   ── All 8 online subtitle providers (OpenSubtitles, SubDL, SubSource, Podnadpisi, BSPlayer, Addic7ed, Jimaku, AnimeTosho) & API keys
@@ -119,7 +119,7 @@ For 64-bit boxes, HTPCs, and mini-PCs with ample RAM and fast broadband:
 
 ---
 
-## 3. Part A: `plugin.video.otaku.rpdev` (`v6.9.7`) — 10 Categories
+## 3. Part A: `plugin.video.otaku.rpdev` (`v6.11.0`) — 10 Categories
 
 ### Category 1: General
 - **Setup Wizard & Service Shortcut**: Re-run the onboarding wizard (`setup.wizard`), toggle *Show Changelog every update* (`showchangelog`), verify SSL (`general.verify_ssl`), or jump straight into `service.otaku.rpdev` via **Background Service & Maintenance Settings** (`open_service_settings`).
@@ -172,12 +172,12 @@ Configure your scrape sources:
 - Toggle, reorder, and reset Main, Sub, and Genre menus across all 8 content buckets (`Main Menus`, `Movies`, `TV Shows`, `TV Shorts`, `Specials`, `OVAs`, `ONAs`, `Music Videos`) via the interactive `menu_order.xml` editor.
 
 ### Category 10: Context Customization & Per-Series Profiles
-- **Widget-Aware `context.otaku.rpdev` (`v1.0.50`)**: Toggle any of the configurable context actions (`findrecommendations`, `findrelations`, `getwatchorder`, `viewreviews`, `viewstatistics`, `rescrape`, `sourceselect`, `logout`, `deletefromdatabase`, `watchlist`, `markedaswatched`, `markedasunwatched`, `markpreviouswatched`, `fanartselect`, `clearcache`, `inspectmappings`, `seriesprofile`) across in-addon lists and third-party skin widgets (resolving `mal_id` via `UniqueID`, `ListItem` property, or URL with no-op safety on non-Otaku `videodb://` items).
+- **Widget-Aware `context.otaku.rpdev` (`v1.0.51`)**: Toggle any of the configurable context actions (`findrecommendations`, `findrelations`, `getwatchorder`, `viewreviews`, `viewstatistics`, `rescrape`, `sourceselect`, `logout`, `deletefromdatabase`, `watchlist`, `markedaswatched`, `markedasunwatched`, `markpreviouswatched`, `fanartselect`, `clearcache`, `inspectmappings`, `seriesprofile`) across in-addon lists and third-party skin widgets (resolving `mal_id` via `UniqueID`, `ListItem` property, or URL with no-op safety on non-Otaku `videodb://` items; directory views like `Get Watch Order`, `Find Recommendations`, and `Find Relations` use `ActivateWindow(Videos, ..., return)` when invoked outside Kodi's Videos window so widget selections navigate cleanly).
 - **11-Row Per-Series Playback Profile (`SeriesProfileDialog`, `series_overrides`, `SCHEMA_VERSION = '1.0.17'`)**: Override Audio Language, Subtitle Language, Subtitle Mode (`Full Dialogue` / `Signs & Songs` / `Smart Pair`), Preferred Provider, Filler Auto-Skip Mode, scraper-only Cour `episode_offset` (never alters watchlist scrobbling), Intro/Outro skip offsets (`-30s` to `+30s`), Subtitle Timing Offset (`sub_offset_ms`), Multi-Select Preferred Release Groups (40 preconfigured groups + custom entry), and Multi-Select Excluded Release Groups per `mal_id`. Per-series overrides take strict precedence in `sortSources()` and `_trigger_auto_subtitle_download()`, falling back safely when 0 candidates match, and are included automatically in Backup & Restore.
 
 ---
 
-## 4. Part B: `service.otaku.rpdev` (`v1.2.1`) — 3 Categories
+## 4. Part B: `service.otaku.rpdev` (`v1.3.4`) — 3 Categories
 
 Open directly from **Tools → Background Service & Maintenance Settings**, **Settings → General → Setup Wizard**, or **Add-ons → My add-ons → Services → Otaku RPDev Background Service → Configure**.
 
@@ -187,10 +187,11 @@ Open directly from **Tools → Background Service & Maintenance Settings**, **Se
 - **Cache Actions**: Selective purges (`clear_cache_all`, `clear_cache_scrapers`, `clear_cache_debrid`, `clear_cache_metadata`), live `refresh_hianime_domains`, `clean_settings`, and category reset.
 
 ### Category 12: Maintenance, Diagnostics & Storage
+- **Diagnostics, Health & Maintenance Center (`open_diagnostics_hub`, `#30121`–`#30122`)**: 1-click launcher opening the dedicated 6-category Settings-style modal (`diagnostics_hub.xml`) consolidating System Health, real-time Scraper Health & Latency Analytics, 6-DB Database & Storage Telemetry, Cache & Media Maintenance, Watchlist Sync & Drift Audit, and Tri-Profile Backup/Restore & Recovery.
 - **Database & Storage Diagnostics**: Inspect database/scraper stats (`database_stats`, `scraper_stats`, `clear_scraper_metrics`), run `PRAGMA integrity_check` (`check_db_integrity`) and `VACUUM` (`vacuum_databases`), tune `general.memory_watermark_mb` (default `900 MB` RSS / `2600 MB` VmSize on `<= 2500 MB` sticks; automatically scales to `1152 MB` RSS / `3400 MB` VmSize on `> 2500 MB` 3GB+ hosts), and toggle `general.standby_throttling` (`NF-16`).
 - **Dual Database Sync (`Otaku-Mapping-DB` v2.8)**: *Force Sync Anime Mappings DB* (`sync_mappings`) updates both read-only `?mode=ro` databases (`mappings.db` and correlated `anime_metadata.db`) using `.xz`/`.gz`, ETag + SHA-256 verification, `PRAGMA quick_check(1)`, and `.bak` rollback. System Health displays a **Correlated Metadata** row (rows, aliases, synopses, external IDs); if `anime_metadata.db` is unavailable, Otaku falls back seamlessly to `mappings.db`.
 - **Data Recovery & Factory Reset**: View changelog, clear search/watch history or selected fanart, run completed watchlist sync, non-destructively `rebuild_database`, reset settings to defaults, or perform full `wipe_addon_data`.
-- **Downloads & Unified Tri-Profile Import/Export**: Set `download.location`, launch `download_manager`, and export/import `.json` backups (`export_settings`, `import_settings`) covering all three add-ons (`plugin.video.otaku.rpdev`, `service.otaku.rpdev`, `service.subtitles.otaku.rpdev`) plus `series_overrides` profiles.
+- **Downloads & Unified Tri-Profile Import/Export**: Set `download.location`, launch `download_manager`, and export/import `.json` backups (`export_settings`/`backup_settings`, `import_settings`/`restore_settings`) covering all three add-ons (`plugin.video.otaku.rpdev`, `service.otaku.rpdev`, `service.subtitles.otaku.rpdev`) plus `series_overrides` profiles.
 
 ### Category 13: Solvers, Network & Debug
 - **Cloudflare & DDoS-GUARD Solver (FlareSolverr)**: `fs_enable`, `fs_url` (default `http://localhost:8191/v1`), and `fs_timeout` (`60s`). Requests full solved HTML (`returnOnlyCookies: False`) for JA3/JA4 TLS parity and powers Cloudflare 403 fallback on embed mirrors such as AnimePahe.
@@ -199,7 +200,7 @@ Open directly from **Tools → Background Service & Maintenance Settings**, **Se
 
 ---
 
-## 5. Part C: `service.subtitles.otaku.rpdev` (`v1.1.1`) — 2 Categories
+## 5. Part C: `service.subtitles.otaku.rpdev` (`v1.1.2`) — 2 Categories
 
 Open directly from **Tools → Subtitle Service & Providers Settings**, **Settings → Subtitles → Open Subtitle Service & Providers Settings**, or **Add-ons → My add-ons → Subtitles → Otaku RPDev Subtitles → Configure**.
 
@@ -313,4 +314,4 @@ Located under: `Otaku Service (service.otaku.rpdev) → Maintenance → Data Rec
 
 ---
 
-*Otaku-RPDev Configuration Guide (`v6.9.7`) — Documented and maintained for the RPDevs-Builds Project Workspace.*
+*Otaku-RPDev Configuration Guide (`v6.11.0`) — Documented and maintained for the RPDevs-Builds Project Workspace.*
