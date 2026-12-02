@@ -35,12 +35,21 @@ class VideoMeta:
         kitsu_id: str = '',
         release_group: str = '',
         preferred_group: str = '',
+        local_episode: Any = '',
+        episode_offset: int = 0,
+        base_tvshow: str = '',
     ):
         self.title = str(title or '').strip()
         self.tvshow = str(tvshow or '').strip()
         self.original_title = str(original_title or '').strip()
         self.season = str(season or '').strip()
         self.episode = str(episode or '').strip()
+        self.local_episode = str(local_episode or '').strip()
+        try:
+            self.episode_offset = int(episode_offset or 0)
+        except (ValueError, TypeError):
+            self.episode_offset = 0
+        self.base_tvshow = str(base_tvshow or '').strip()
         self.year = str(year or '').strip()
         self.imdb_id = str(imdb_id or '').strip()
         self.tvshow_year = str(tvshow_year or '').strip()
@@ -107,6 +116,9 @@ class VideoMeta:
             'kitsu_id': self.kitsu_id,
             'release_group': self.release_group,
             'preferred_group': self.preferred_group,
+            'local_episode': self.local_episode,
+            'episode_offset': self.episode_offset,
+            'base_tvshow': self.base_tvshow,
         }
 
     def __repr__(self) -> str:

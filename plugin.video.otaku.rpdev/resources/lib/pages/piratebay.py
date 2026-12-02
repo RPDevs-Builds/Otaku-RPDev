@@ -17,12 +17,16 @@ class Sources(TorrentScraperBase):
         self.uncached = []
         self.sources = []
         self.rescrape = False
+        self.filter_kwargs = {}
+        self.absolute_episode = None
 
-    def get_sources(self, query, mal_id, episode, status, media_type, season=None, part=None, rescrape=False):
+    def get_sources(self, query, mal_id, episode, status, media_type, season=None, part=None, rescrape=False, hints=None):
         self._BASE_URL = domains.get_domain('piratebay', 'https://apibay.org')
         query = self._clean_title(query).replace('-', ' ')
         self.media_type = media_type
         self.rescrape = rescrape
+        self.filter_kwargs = source_utils.filter_kwargs(hints)
+        self.absolute_episode = (hints or {}).get('absolute_episode')
 
         if media_type == 'movie':
             return self.get_movie_sources(query, mal_id)
@@ -75,14 +79,27 @@ class Sources(TorrentScraperBase):
             if include_show:
                 search_tasks.append({'query': title, 'name': f'show:{title}'})
 
+        if self.absolute_episode:
+            abs_zfill = str(self.absolute_episode).zfill(2)
+            base_titles = self._strip_part_titles(titles) or titles[:1]
+            for base in base_titles[:2]:
+                search_tasks.append({'query': f'{base} S{season_zfill}E{abs_zfill}', 'name': f'split_cour_se:{base}'})
+                search_tasks.append({'query': f'{base} {abs_zfill}', 'name': f'split_cour_ep:{base}'})
+
         control.log(f"PirateBay: Running {len(search_tasks)} searches for episode {episode_zfill}")
+
+        target_show = titles[0] if titles else None
+        target_aliases = titles[1:] if len(titles) > 1 else None
 
         def run_search(task):
             try:
                 raw_results = self._fetch_apibay_results(task['query'], cat='205,208')
                 if not raw_results:
                     return []
-                filtered = source_utils.filter_sources('piratebay', raw_results, mal_id, int(season_zfill), int(episode_zfill), part)
+                filtered = source_utils.filter_sources(
+                    'piratebay', raw_results, mal_id, int(season_zfill), int(episode_zfill), part,
+                    show_title=target_show, aliases=target_aliases, **self.filter_kwargs
+                )
                 control.log(f"PirateBay: {task['name']} search returned {len(filtered)} sources")
                 return filtered
             except Exception as e:

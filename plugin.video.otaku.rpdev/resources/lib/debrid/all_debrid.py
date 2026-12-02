@@ -433,7 +433,8 @@ class AllDebrid:
                 stream_link = self.resolve_hoster(folder_details[0]['link'])
             else:
                 # If there are multiple files, use best match algorithm
-                selected_file = source_utils.get_best_match('path', folder_details, source['episode_re'], pack_select)
+                ep_spec = f"{source['absolute_episode']}|{source['episode_re']}" if source.get('absolute_episode') else source['episode_re']
+                selected_file = source_utils.get_best_match('path', folder_details, ep_spec, pack_select, source.get('filename'))
 
                 if not selected_file or not selected_file['path']:
                     self.delete_magnet(magnet_id)

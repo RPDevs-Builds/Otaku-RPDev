@@ -74,6 +74,20 @@ class TorrentScraperBase(BrowserBase):
         return source_utils.parse_query_titles(query)
 
     @staticmethod
+    def _strip_part_titles(titles):
+        """Return deduplicated base titles with trailing Part/Cour suffixes removed (only those that changed)."""
+        out = []
+        seen = set()
+        for t in (titles or []):
+            base = source_utils.strip_part_suffix(t)
+            if base and base.lower() != str(t or '').strip().lower() and len(base) >= 3:
+                key = base.lower()
+                if key not in seen:
+                    seen.add(key)
+                    out.append(base)
+        return out
+
+    @staticmethod
     def _format_size(filesize_bytes):
         """Convert integer byte size to human-readable string."""
         try:
@@ -144,6 +158,12 @@ class TorrentScraperBase(BrowserBase):
         if uncached_list and control.getBool('show.uncached'):
             mapfunc2 = partial(parse_view_fn, cached=False, **view_kwargs)
             results += utils.parallel_process(uncached_list, mapfunc2)
+        abs_ep = getattr(self, 'absolute_episode', None)
+        if abs_ep is not None and str(abs_ep).isdigit() and str(abs_ep).lstrip('0') != str(episode).lstrip('0'):
+            abs_zfill = str(abs_ep).zfill(2)
+            for src in results:
+                if isinstance(src, dict):
+                    src['absolute_episode'] = abs_zfill
         return results
 
     @staticmethod

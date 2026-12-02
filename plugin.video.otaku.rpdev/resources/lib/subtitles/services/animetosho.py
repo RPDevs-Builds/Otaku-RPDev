@@ -20,18 +20,19 @@ import random
 import re
 import time
 from typing import Any, Dict, List, Optional
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, unquote_plus, urlencode, urlparse
 
 from resources.lib.subtitles import languages
 from resources.lib.subtitles.models import SubtitleResult, VideoMeta
 from resources.lib.ui import client, control, source_utils
 
-FEED_BASE_URL = 'https://feed.animetosho.org/json'
+FEED_BASE_URL = 'https://feed.animetosho.net/json'
 _SUB_EXTS = ('.ass', '.ssa', '.srt', '.vtt', '.sub')
 _COMP_EXTS = ('.xz', '.gz', '.zip')
 _HTML_HEAD_RE = re.compile(rb'^\s*(?:<!doctype\s+html|<html\b|<head\b|<body\b)', re.IGNORECASE)
 _SIGNS_KW = ('signs', 'songs', 'forced', 'title', 'caption', 'op/ed', 'oped')
 _MAX_DETAIL_FETCHES = 2
+_FANSUB_PRIORITY_GROUPS = frozenset({'subsplease', 'erai-raws', 'toonshub', 'sokudo', 'asw', 'judas', 'ember', 'varyg', 'dkb'})
 
 _LANG_HINTS = {
     'en': ('eng', 'english', '.en.', '_en_', '[en]', '(en)'),
@@ -146,6 +147,46 @@ def _lang_requested(lang_code: str, meta: VideoMeta) -> bool:
     return any(languages.is_language_match(lang_code, t) for t in targets if t)
 
 
+def _extract_att_record(att: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Normalize a single AnimeTosho attachment dict (including nested info & ?filename= query param)."""
+    if not isinstance(att, dict):
+        return None
+    url = str(att.get('url') or att.get('link') or '').strip()
+    if not url:
+        return None
+    info = att.get('info') if isinstance(att.get('info'), dict) else {}
+    fname = str(att.get('filename') or att.get('name') or '').strip()
+    if not fname:
+        try:
+            qs = parse_qs(urlparse(url).query)
+            q_fn = (qs.get('filename') or [''])[0]
+            if q_fn:
+                fname = unquote_plus(q_fn).strip()
+        except Exception:
+            fname = ''
+    if not fname:
+        fname = url.split('?')[0].rstrip('/').split('/')[-1]
+    att_type = str(att.get('type') or '').strip()
+    fmt = _subtitle_format(fname) or str(info.get('format') or '').strip().lower()
+    if fmt not in ('ass', 'ssa', 'srt', 'vtt', 'sub'):
+        fmt = ''
+    if not (_is_subtitle_attachment(fname, att_type) or fmt):
+        return None
+    lang = str(
+        att.get('language') or att.get('lang') or info.get('language_code') or info.get('name') or ''
+    ).strip()
+    label = str(att.get('label') or att.get('title') or info.get('name') or '').strip()
+    forced = bool(att.get('forced', False) or info.get('forced', False))
+    return {
+        'url': url,
+        'filename': fname,
+        'lang': lang,
+        'label': label,
+        'format': fmt,
+        'forced': forced,
+    }
+
+
 def _extract_attachments_from_entry(entry: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Extract normalized attachment dicts from an AnimeTosho JSON entry."""
     found: List[Dict[str, Any]] = []
@@ -156,18 +197,9 @@ def _extract_attachments_from_entry(entry: Dict[str, Any]) -> List[Dict[str, Any
         raw_list = entry.get(key)
         if isinstance(raw_list, list):
             for att in raw_list:
-                if isinstance(att, dict):
-                    url = str(att.get('url') or att.get('link') or '').strip()
-                    fname = str(att.get('filename') or att.get('name') or '').strip()
-                    if not fname and url:
-                        fname = url.split('?')[0].rstrip('/').split('/')[-1]
-                    if url and _is_subtitle_attachment(fname, str(att.get('type') or '')):
-                        found.append({
-                            'url': url,
-                            'filename': fname,
-                            'lang': str(att.get('language') or att.get('lang') or '').strip(),
-                            'label': str(att.get('label') or att.get('title') or '').strip(),
-                        })
+                rec = _extract_att_record(att)
+                if rec:
+                    found.append(rec)
 
     # Also support nested files[].attachments in show=torrent detail responses
     files_list = entry.get('files')
@@ -175,25 +207,16 @@ def _extract_attachments_from_entry(entry: Dict[str, Any]) -> List[Dict[str, Any
         for fobj in files_list:
             if isinstance(fobj, dict):
                 for att in (fobj.get('attachments') or []):
-                    if isinstance(att, dict):
-                        url = str(att.get('url') or att.get('link') or '').strip()
-                        fname = str(att.get('filename') or att.get('name') or '').strip()
-                        if not fname and url:
-                            fname = url.split('?')[0].rstrip('/').split('/')[-1]
-                        if url and _is_subtitle_attachment(fname, str(att.get('type') or '')):
-                            found.append({
-                                'url': url,
-                                'filename': fname,
-                                'lang': str(att.get('language') or att.get('lang') or '').strip(),
-                                'label': str(att.get('label') or att.get('title') or '').strip(),
-                            })
+                    rec = _extract_att_record(att)
+                    if rec:
+                        found.append(rec)
 
     # Support top-level single subtitle_url if provided
     single_url = str(entry.get('subtitle_url') or '').strip()
     if single_url:
-        fname = single_url.split('?')[0].rstrip('/').split('/')[-1]
-        if _is_subtitle_attachment(fname, 'subtitle'):
-            found.append({'url': single_url, 'filename': fname, 'lang': '', 'label': ''})
+        rec = _extract_att_record({'url': single_url, 'type': 'subtitle'})
+        if rec:
+            found.append(rec)
 
     return found
 
@@ -287,15 +310,21 @@ class AnimetoshoSubtitleService:
         )
         season_int = int(meta.season) if meta.season and str(meta.season).isdigit() else None
         ep_int = int(meta.episode) if meta.episode and str(meta.episode).isdigit() else None
+        local_ep_raw = str(getattr(meta, 'local_episode', '') or '').strip()
+        local_ep_int = int(local_ep_raw) if local_ep_raw.isdigit() else None
+        valid_eps = {e for e in (ep_int, local_ep_int) if e is not None}
 
-        # Prioritize entries matching target release_group first, then seeders descending
+        # Prioritize matching release_group, single-file fansub entries (full .ass), then seeders
         def _entry_rank(e: Dict[str, Any]):
-            grp = source_utils.normalize_release_group(
-                source_utils.extract_release_group(str(e.get('title') or ''))
-            )
+            title_s = str(e.get('title') or '')
+            grp = source_utils.normalize_release_group(source_utils.extract_release_group(title_s))
             grp_hit = 1 if (target_group_norm and grp == target_group_norm) else 0
+            num_files = int(e.get('num_files') or 0) if str(e.get('num_files') or '').isdigit() else 0
+            is_single = 1 if num_files == 1 else 0
+            is_fansub = 1 if grp in _FANSUB_PRIORITY_GROUPS else 0
+            is_dub_only = 1 if ('english dub' in title_s.lower() and 'dual' not in title_s.lower() and 'multi' not in title_s.lower()) else 0
             seeders = int(e.get('seeders') or 0) if str(e.get('seeders') or '').isdigit() else 0
-            return (-grp_hit, -seeders)
+            return (-grp_hit, -is_single, is_dub_only, -is_fansub, -seeders)
 
         ordered = sorted([e for e in entries if isinstance(e, dict)], key=_entry_rank)
 
@@ -308,11 +337,15 @@ class AnimetoshoSubtitleService:
             rel_group = source_utils.extract_release_group(parent_title)
 
             # For aid-level queries when episode is known, skip entries with explicit wrong episode number
-            if matched_via == 'anidb_aid' and ep_int is not None and parent_title:
+            if matched_via == 'anidb_aid' and valid_eps and parent_title:
                 ep_range = source_utils.extract_episode_range(parent_title)
                 if ep_range is None:
                     ep_m = re.search(r'(?:^|[\s._\[-])(?:s\d{1,2}e|ep?\.?|-\s*)0*(\d{1,4})(?:v\d)?(?:[\s._\]\(-]|$)', parent_title, re.IGNORECASE)
-                    if ep_m and int(ep_m.group(1)) != ep_int:
+                    if ep_m and int(ep_m.group(1)) not in valid_eps:
+                        continue
+                else:
+                    # Skip batch entries during aid search if single-episode entries are already available
+                    if not any(ep_range[0] <= e <= ep_range[1] for e in valid_eps):
                         continue
 
             attachments = _extract_attachments_from_entry(entry)
@@ -347,9 +380,9 @@ class AnimetoshoSubtitleService:
                 if not _lang_requested(lang_code, meta):
                     continue
 
-                sub_fmt = _subtitle_format(fname)
+                sub_fmt = att.get('format') or _subtitle_format(fname)
                 low_check = f"{fname} {att.get('label', '')}".lower()
-                is_signs = any(kw in low_check for kw in _SIGNS_KW)
+                is_signs = bool(att.get('forced', False)) or any(kw in low_check for kw in _SIGNS_KW)
                 display_fname = fname if (rel_group and rel_group.lower() in fname.lower()) else (
                     f"[{rel_group}] {fname}" if rel_group else fname
                 )

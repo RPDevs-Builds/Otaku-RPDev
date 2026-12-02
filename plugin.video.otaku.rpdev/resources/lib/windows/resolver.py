@@ -13,6 +13,35 @@ from resources.lib.windows.base_window import BaseWindow
 control.sys.path.append(control.dataPath)
 
 
+def _prepare_torrent_episode_and_filename(source, episode, mal_id=None):
+    """Build prioritized episode spec ('14|02' for split-cour) and validate torrent filename hint."""
+    ep_re = str(source.get('episode_re') or episode or '')
+    abs_ep = source.get('absolute_episode')
+    if not abs_ep and mal_id and episode and str(episode).isdigit():
+        try:
+            off = database.get_episode_offset_from_mappings(mal_id, int(episode))
+            if off > 0:
+                abs_ep = str(int(episode) + off).zfill(2)
+        except Exception:
+            abs_ep = None
+
+    abs_ep_str = str(abs_ep).zfill(2) if (abs_ep is not None and str(abs_ep).isdigit()) else ''
+    ep_norm = ep_re.lstrip('0') or '0'
+    abs_norm = abs_ep_str.lstrip('0') or '0' if abs_ep_str else ''
+    has_distinct_abs = bool(abs_ep_str and abs_norm != ep_norm)
+
+    filename = source.get('filename')
+    if filename:
+        clean_fname = re.sub(r'\[.*?\]', '', filename.split('/')[-1])
+        ep_reg = source_utils.get_cache_check_reg(episode)
+        abs_reg = source_utils.get_cache_check_reg(abs_ep_str) if has_distinct_abs else None
+        if not ep_reg.search(clean_fname) and not (abs_reg and abs_reg.search(clean_fname)):
+            filename = None
+
+    effective_ep = f"{abs_ep_str}|{ep_re}" if has_distinct_abs else ep_re
+    return effective_ep, filename
+
+
 def _get_header_ci(headers, name):
     """Case-insensitive HTTP header lookup."""
     if not isinstance(headers, dict):
@@ -684,13 +713,9 @@ class Resolver(BaseWindow):
             stream_link = None
 
             if source['type'] == 'torrent':
-                filename = source.get('filename')
-                if filename:
-                    ep_reg = source_utils.get_cache_check_reg(self.episode)
-                    clean_fname = re.sub(r'\[.*?\]', '', filename.split('/')[-1])
-                    if not ep_reg.search(clean_fname):
-                        filename = None
-                ep_re = source.get('episode_re') or str(self.episode)
+                ep_re, filename = _prepare_torrent_episode_and_filename(
+                    source, self.episode, getattr(self, 'mal_id', None)
+                )
                 stream_link = api.resolve_single_magnet(hash_, magnet, ep_re, self.pack_select, filename)
             elif source['type'] == 'cloud':
                 hash_ = api.resolve_cloud(source, self.pack_select)
@@ -996,13 +1021,9 @@ class _HeadlessResolver:
             stream_link = None
 
             if source.get('type') == 'torrent':
-                filename = source.get('filename')
-                if filename:
-                    ep_reg = source_utils.get_cache_check_reg(self.episode)
-                    clean_fname = re.sub(r'\[.*?\]', '', filename.split('/')[-1])
-                    if not ep_reg.search(clean_fname):
-                        filename = None
-                ep_re = source.get('episode_re') or str(self.episode)
+                ep_re, filename = _prepare_torrent_episode_and_filename(
+                    source, self.episode, getattr(self, 'mal_id', None)
+                )
                 stream_link = api.resolve_single_magnet(hash_, magnet, ep_re, self.pack_select, filename)
             elif source.get('type') == 'cloud':
                 if source.get('debrid_provider') == 'Alldebrid':

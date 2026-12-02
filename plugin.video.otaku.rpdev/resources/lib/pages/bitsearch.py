@@ -20,6 +20,8 @@ class Sources(TorrentScraperBase):
         self.uncached = []
         self.sources = []
         self.rescrape = False
+        self.filter_kwargs = {}
+        self.absolute_episode = None
         self._fail_lock = threading.Lock()
         self._consecutive_failures = 0
         self._aborted_scrape = False
@@ -42,12 +44,14 @@ class Sources(TorrentScraperBase):
                 if self._consecutive_failures >= self._FAIL_FAST_THRESHOLD:
                     self._aborted_scrape = True
 
-    def get_sources(self, query, mal_id, episode, status, media_type, season=None, part=None, rescrape=False):
+    def get_sources(self, query, mal_id, episode, status, media_type, season=None, part=None, rescrape=False, hints=None):
         self._BASE_URL = domains.get_domain('bitsearch', 'https://bitsearch.to')
         self._reset_scrape_circuit()
         query = self._clean_title(query).replace('-', ' ')
         self.media_type = media_type
         self.rescrape = rescrape
+        self.filter_kwargs = source_utils.filter_kwargs(hints)
+        self.absolute_episode = (hints or {}).get('absolute_episode')
 
         if media_type == 'movie':
             return self.get_movie_sources(query, mal_id)
@@ -75,6 +79,13 @@ class Sources(TorrentScraperBase):
                 search_tasks.append({'query': q, 'name': name})
 
         primary_title = titles[0] if titles else ''
+        if self.absolute_episode:
+            abs_zfill = str(self.absolute_episode).zfill(2)
+            base_titles = self._strip_part_titles(titles)
+            base_primary = base_titles[0] if base_titles else primary_title
+            if base_primary:
+                _add_task(f'{base_primary} S{season_zfill}E{abs_zfill}', f'split_cour_se:{base_primary}')
+                _add_task(f'{base_primary} {abs_zfill}', f'split_cour_ep:{base_primary}')
         if primary_title:
             _add_task(f'{primary_title} {episode_zfill}', f'primary_ep:{primary_title}')
             _add_task(f'{primary_title} S{season_zfill}E{episode_zfill}', f'primary_season_ep:{primary_title}')
@@ -88,6 +99,8 @@ class Sources(TorrentScraperBase):
 
         control.log(f"Bitsearch: Running {len(search_tasks)} searches for episode {episode_zfill}")
 
+        target_aliases = titles[1:] if len(titles) > 1 else None
+
         def run_search(task):
             if self._is_scrape_aborted() or control.abort_requested():
                 return []
@@ -95,7 +108,10 @@ class Sources(TorrentScraperBase):
                 raw_results = self._fetch_search_results(task['query'])
                 if not raw_results:
                     return []
-                filtered = source_utils.filter_sources('bitsearch', raw_results, mal_id, int(season_zfill), int(episode_zfill), part)
+                filtered = source_utils.filter_sources(
+                    'bitsearch', raw_results, mal_id, int(season_zfill), int(episode_zfill), part,
+                    show_title=primary_title or None, aliases=target_aliases, **self.filter_kwargs
+                )
                 control.log(f"Bitsearch: {task['name']} search returned {len(filtered)} sources")
                 return filtered
             except Exception as e:

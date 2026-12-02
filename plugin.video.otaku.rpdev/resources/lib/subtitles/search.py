@@ -98,8 +98,14 @@ def score_result(sub: SubtitleResult, meta: VideoMeta, settings: Dict[str, Any])
             target_e = None
 
         if target_s is not None and target_e is not None:
+            local_e_raw = str(getattr(meta, 'local_episode', '') or '').strip()
+            local_e = int(local_e_raw) if (local_e_raw.isdigit() and int(local_e_raw) != target_e) else None
+            valid_eps = {target_e}
+            if is_anime_native and local_e is not None:
+                valid_eps.add(local_e)
+
             # Check parsed season & episode on the result object
-            if sub.season == target_s and sub.episode == target_e:
+            if sub.season == target_s and sub.episode in valid_eps:
                 score += 1.2
                 exact_ep_match = True
             elif sub.season == target_s and sub.episode is None:
@@ -108,12 +114,12 @@ def score_result(sub: SubtitleResult, meta: VideoMeta, settings: Dict[str, Any])
                 score -= 0.5
                 if not (target_s == 1 and target_e > 20):
                     season_pack_match = True
-            elif sub.episodes_range and target_e in sub.episodes_range:
+            elif sub.episodes_range and any(ep in sub.episodes_range for ep in valid_eps):
                 # Explicit episode range covering target_e (e.g. 01-12)
                 score += 0.4
                 season_pack_match = True
             elif sub.season is not None and sub.episode is not None:
-                if sub.season != target_s or sub.episode != target_e:
+                if sub.season != target_s or sub.episode not in valid_eps:
                     # Mismatched episode/season: strong penalty
                     score -= 1.0
                     ep_mismatch = True
@@ -122,7 +128,7 @@ def score_result(sub: SubtitleResult, meta: VideoMeta, settings: Dict[str, Any])
             explicit_se = re.search(r'(?:^|[._\s\-\[])s0*(\d{1,2})e0*(\d{1,4})(?:[._\s\-\]]|$)', name_lower)
             if explicit_se:
                 fn_s, fn_e = int(explicit_se.group(1)), int(explicit_se.group(2))
-                if fn_s != target_s or fn_e != target_e:
+                if fn_s != target_s or fn_e not in valid_eps:
                     score -= 1.5
                     exact_ep_match = False
                     ep_mismatch = True
@@ -141,6 +147,14 @@ def score_result(sub: SubtitleResult, meta: VideoMeta, settings: Dict[str, Any])
                     score += 0.7
                     exact_ep_match = True
                 elif not explicit_se and anime_dash_ep_pattern.search(name_lower):
+                    score += 0.6
+                    exact_ep_match = True
+                elif (
+                    is_anime_native
+                    and local_e is not None
+                    and not explicit_se
+                    and _get_episode_patterns(target_s, local_e)[3].search(name_lower)
+                ):
                     score += 0.6
                     exact_ep_match = True
                 elif (
@@ -342,6 +356,9 @@ def search_all_services(meta: VideoMeta, settings: Dict[str, Any]) -> List[Subti
                         kitsu_id=getattr(meta, 'kitsu_id', ''),
                         release_group=getattr(meta, 'release_group', ''),
                         preferred_group=getattr(meta, 'preferred_group', ''),
+                        local_episode=getattr(meta, 'local_episode', ''),
+                        episode_offset=getattr(meta, 'episode_offset', 0),
+                        base_tvshow=getattr(meta, 'base_tvshow', ''),
                     )
                     res = svc_cls.search(alt_meta, settings)
             domains.adaptive_circuit_breaker.record_success(f"sub_{svc_name}", category="subtitle")

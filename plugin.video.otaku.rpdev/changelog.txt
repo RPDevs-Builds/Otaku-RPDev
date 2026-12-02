@@ -1,3 +1,10 @@
+Changelog v6.12.1 (2026-12-02):
+- Split-Cour Torrents & Subtitles:
+  - Pass split-cour hints (absolute_episode) across all 6 torrent scrapers (torrentio, nyaa, animetosho, nekobt, bitsearch, piratebay) and add base-title split-cour queries for Part 2 / Cour 2 releases
+  - Reject unmarked Part 1 single-episode leaks in filter_sources and part_filter, gate nekoBT fallback media selection on strict title similarity (>= 100), and add split-cour alias parity + curly-brace tag stripping
+  - Preserve Torrentio absolute-episode filenames in resolver.py and prioritize absolute-then-local episode matching ('14|02') in source_utils.get_best_match across all Debrid resolvers
+  - Apply mappings.db split-cour episode offsets idempotently in Native Subtitles (fixing Part 1 S01E02 matches on OpenSubtitles/SubDL/SubSource) and migrate AnimeTosho subtitles to feed.animetosho.net/json with full attachment schema parsing
+
 Changelog v6.12.0 (2026-12-02):
 - Wave 4 DB & Scraper Overhaul:
   - Decompose ui/database.py (4,070 lines) into 8 cohesive domain stores under ui/db/ behind a 100%-compatible facade

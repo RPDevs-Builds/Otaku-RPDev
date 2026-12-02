@@ -240,7 +240,7 @@ class TestSuiteNFWave3Features(TestWave3FeaturesNF01ToNF08):
         xz_bytes = lzma.compress(sample_ass.encode('utf-8'))
 
         def _fake_get(url, **kwargs):
-            if 'feed.animetosho.org/json' in url:
+            if 'feed.animetosho.net/json' in url:
                 payload = [{'id': 910, 'title': '[SubsPlease] Frieren - 01 (1080p).mkv', 'attachments': [
                     {'filename': 'frieren_01_eng.ass.xz', 'url': 'https://storage.animetosho.org/attach/910/frieren_01_eng.ass.xz', 'language': 'eng'},
                 ]}]

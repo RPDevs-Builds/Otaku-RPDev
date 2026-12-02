@@ -328,7 +328,10 @@ class Sources(GetSources):
                 self.hosterSources = part_filter.filter_sources(self.hosterSources, mal_id=mal_id, episode=episode, season=season, part=part)
                 self.embedSources = part_filter.filter_sources(self.embedSources, mal_id=mal_id, episode=episode, season=season, part=part)
                 self.cloud_files = part_filter.filter_sources(self.cloud_files, mal_id=mal_id, episode=episode, season=season, part=part)
-                self.return_data = self.sortSources(self.torrentSources, self.hosterSources, self.embedSources, self.cloud_files, self.local_files, media_type, duration, mal_id=mal_id, show_title=query, season=season)
+                self.return_data = self.sortSources(
+                    self.torrentSources, self.hosterSources, self.embedSources, self.cloud_files, self.local_files,
+                    media_type, duration, mal_id=mal_id, show_title=query, season=season, part=part,
+                )
         except Exception as e:
             control.log(f"Error in getSources: {e}", 'error')
             self.return_data = []
@@ -570,7 +573,7 @@ class Sources(GetSources):
                 control.setInt(f'{prefix}.skipoutro.end', int(outro['end']))
 
     @staticmethod
-    def sortSources(torrent_list, hoster_list, embed_list, cloud_files, local_files, media_type, duration, mal_id=None, show_title=None, aliases=None, season=None):
+    def sortSources(torrent_list, hoster_list, embed_list, cloud_files, local_files, media_type, duration, mal_id=None, show_title=None, aliases=None, season=None, part=None):
         all_list = torrent_list + hoster_list + embed_list + cloud_files + local_files
         sortedList = [x for x in all_list if control.getInt('general.minResolution') <= x['quality'] <= control.getInt('general.maxResolution')]
 
@@ -827,6 +830,25 @@ class Sources(GetSources):
 
         if resolved_season_int and resolved_season_int >= 2:
             target_aliases = source_utils.expand_sequel_season_aliases(target_title, target_aliases, resolved_season_int)
+
+        resolved_part_int = None
+        try:
+            if part is not None and str(part).isdigit():
+                resolved_part_int = int(part)
+            elif isinstance(mp, dict) and mp.get('thetvdb_part') is not None and str(mp.get('thetvdb_part')).isdigit():
+                resolved_part_int = int(mp['thetvdb_part'])
+            elif mal_id and mp is None:
+                mp = database.get_mappings(mal_id, 'mal_id')
+                if isinstance(mp, dict) and mp.get('thetvdb_part') is not None and str(mp.get('thetvdb_part')).isdigit():
+                    resolved_part_int = int(mp['thetvdb_part'])
+        except Exception:
+            resolved_part_int = None
+
+        has_abs_ep = any(s.get('absolute_episode') is not None for s in sortedList if isinstance(s, dict))
+        if (resolved_part_int and resolved_part_int >= 2) or has_abs_ep:
+            target_aliases = source_utils.expand_split_cour_aliases(
+                target_title, target_aliases, part=resolved_part_int, absolute_episode=(1 if has_abs_ep else None)
+            )
 
         if target_title:
             for s in sortedList:

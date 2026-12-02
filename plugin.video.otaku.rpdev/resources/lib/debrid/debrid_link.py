@@ -279,7 +279,8 @@ class DebridLink:
             if len(folder_details) == 1:
                 stream_link = folder_details[0]['link']
             else:
-                selected_file = source_utils.get_best_match('path', folder_details, source['episode_re'], pack_select)
+                ep_spec = f"{source['absolute_episode']}|{source['episode_re']}" if source.get('absolute_episode') else source['episode_re']
+                selected_file = source_utils.get_best_match('path', folder_details, ep_spec, pack_select, source.get('filename'))
                 if not selected_file or not selected_file['path']:
                     self.delete_magnet(magnet_id)
                     if runinforground:

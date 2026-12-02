@@ -133,10 +133,13 @@ def get_sources(mal_id, episode, media_type, rescrape=False, source_select=False
         cached_pack = database.get_season_pack(mal_id, season)
         if cached_pack:
             total_eps = kodi_meta.get('episodes')
-            if source_utils.season_pack_covers_episode(cached_pack, scrape_episode, total_eps):
+            abs_ep = hints.get('absolute_episode') if isinstance(hints, dict) else None
+            if source_utils.season_pack_covers_episode(cached_pack, scrape_episode, total_eps, absolute_episode=abs_ep):
                 control.log(f"MetaBrowser: Reusing cached season pack for {mal_id} ep {scrape_episode}: {cached_pack.get('release_title')}", level='info')
                 pack_candidate = dict(cached_pack)
                 pack_candidate['episode_re'] = str(scrape_episode)
+                if abs_ep is not None and str(abs_ep) != str(scrape_episode):
+                    pack_candidate['absolute_episode'] = str(abs_ep).zfill(2)
                 pack_candidate['_cached_season_pack'] = True
                 pack_candidate.pop('filename', None)
                 return [pack_candidate]

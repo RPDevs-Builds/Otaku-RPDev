@@ -16,6 +16,8 @@ class Sources(TorrentScraperBase):
         self.sources = []
         self.media_id = None
         self.rescrape = False
+        self.filter_kwargs = {}
+        self.absolute_episode = None
 
     def _get_tvdb_id(self, mal_id):
         """Look up the TVDB ID from mappings.db with live AniZip/Simkl overlay fallback."""
@@ -29,9 +31,15 @@ class Sources(TorrentScraperBase):
         return None
 
     def _resolve_media_id(self, titles, mal_id):
-        """Search nekoBT /media/search by title and match by TVDB ID to find the internal media_id."""
+        """Search nekoBT /media/search by title and match by TVDB ID or strict title score (>= 100)."""
         tvdb_id = self._get_tvdb_id(mal_id)
-        for title in titles:
+        search_titles = list(titles or [])
+        for base in self._strip_part_titles(search_titles):
+            if base not in search_titles:
+                search_titles.append(base)
+        best_fallback_id = None
+        best_fallback_score = 0
+        for title in search_titles:
             response = client.get(f"{self._BASE_URL.rstrip('/')}/media/search", params={'query': title, 'limit': 10}, timeout=10)
             if not response or response.status_code != 200:
                 continue
@@ -46,16 +54,23 @@ class Sources(TorrentScraperBase):
                         if media.get('tvdbId') == tvdb_id:
                             control.log(f"nekoBT: Resolved media_id={media['id']} via TVDB {tvdb_id} for '{title}'")
                             return media['id']
-                # Fallback: take the first result if it has high similarity
-                if results:
-                    best = results[0]
-                    control.log(f"nekoBT: Using best media match media_id={best['id']} for '{title}'")
-                    return best['id']
+                # Fallback: only accept a candidate passing strict title similarity (>= 100)
+                for media in results:
+                    cand_title = str(media.get('title') or '').strip()
+                    if not cand_title:
+                        continue
+                    score = source_utils.score_title_candidate(title, cand_title, aliases=search_titles)
+                    if score >= 100 and score > best_fallback_score:
+                        best_fallback_score = score
+                        best_fallback_id = media.get('id')
             except Exception as e:
                 control.log(f"nekoBT: Media search failed for '{title}': {e}")
+        if best_fallback_id:
+            control.log(f"nekoBT: Using verified title match media_id={best_fallback_id} (score={best_fallback_score})")
+            return best_fallback_id
         return None
 
-    def _get_episode_ids(self, media_id, season, episode):
+    def _get_episode_ids(self, media_id, season, episode, absolute_episode=None):
         """Fetch episode list from /media/<media_id> and find matching nekoBT episode IDs."""
         response = client.get(f"{self._BASE_URL.rstrip('/')}/media/{media_id}", timeout=10)
         if not response or response.status_code != 200:
@@ -65,7 +80,7 @@ class Sources(TorrentScraperBase):
             if data.get('error') or 'data' not in data:
                 return []
             episodes = data['data'].get('episodes', [])
-            episode_int = int(episode)
+            episode_int = int(absolute_episode) if absolute_episode is not None else int(episode)
             season_int = int(season) if season else 1
 
             # Strategy 1: Exact season + episode match
@@ -98,10 +113,12 @@ class Sources(TorrentScraperBase):
                 control.log(f"nekoBT: Failed to parse torrent response: {e}")
         return []
 
-    def get_sources(self, query, mal_id, episode, status, media_type, season=None, part=None, rescrape=False):
+    def get_sources(self, query, mal_id, episode, status, media_type, season=None, part=None, rescrape=False, hints=None):
         query = self._clean_title(query).replace('-', ' ')
         self.media_type = media_type
         self.rescrape = rescrape
+        self.filter_kwargs = source_utils.filter_kwargs(hints)
+        self.absolute_episode = (hints or {}).get('absolute_episode')
         titles = self._parse_titles(query)
         control.log(f"nekoBT: Parsed titles: {titles}")
 
@@ -112,7 +129,7 @@ class Sources(TorrentScraperBase):
         # Resolve episode IDs for precise API-level filtering
         self.episode_ids = []
         if self.media_id and media_type != 'movie':
-            self.episode_ids = self._get_episode_ids(self.media_id, season, episode)
+            self.episode_ids = self._get_episode_ids(self.media_id, season, episode, absolute_episode=self.absolute_episode)
 
         if media_type == 'movie':
             return self.get_movie_sources(titles, mal_id)
@@ -126,7 +143,7 @@ class Sources(TorrentScraperBase):
                 control.log(f"nekoBT: Retrying with simplified titles: {simplified}")
                 self.media_id = self._resolve_media_id(simplified, mal_id) or self.media_id
                 if self.media_id and not self.episode_ids:
-                    self.episode_ids = self._get_episode_ids(self.media_id, season, episode)
+                    self.episode_ids = self._get_episode_ids(self.media_id, season, episode, absolute_episode=self.absolute_episode)
                 episode_sources = self.get_episode_sources(simplified, mal_id, episode, season, part, status)
 
         self.sources = episode_sources
@@ -136,7 +153,8 @@ class Sources(TorrentScraperBase):
     def get_episode_sources(self, titles, mal_id, episode, season, part, status):
         season_zfill = str(season).zfill(2) if season else '01'
         episode_zfill = str(episode).zfill(2) if episode is not None else '01'
-        ep_hint = f'S{season_zfill}E{episode_zfill}'
+        hint_ep_zfill = str(self.absolute_episode).zfill(2) if self.absolute_episode else episode_zfill
+        ep_hint = f'S{season_zfill}E{hint_ep_zfill}'
 
         # Include secondary groups, parent groups, and contributions for full coverage
         group_params = {
@@ -224,11 +242,17 @@ class Sources(TorrentScraperBase):
 
         control.log(f"nekoBT: Running {len(search_tasks)} searches in parallel for {ep_hint}")
 
+        target_show = titles[0] if titles else None
+        target_aliases = titles[1:] if len(titles) > 1 else None
+
         def run_search(task):
             try:
                 raw_results = self._search_torrents(task['params'])
                 list_ = self._results_to_list(raw_results)
-                filtered = source_utils.filter_sources('nekobt', list_, mal_id, int(season_zfill), int(episode_zfill), part)
+                filtered = source_utils.filter_sources(
+                    'nekobt', list_, mal_id, int(season_zfill), int(episode_zfill), part,
+                    show_title=target_show, aliases=target_aliases, **self.filter_kwargs
+                )
                 if task.get('name') == 'media_id+batch':
                     for t in filtered:
                         t['package'] = True

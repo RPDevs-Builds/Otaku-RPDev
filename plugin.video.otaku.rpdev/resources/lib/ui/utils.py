@@ -229,13 +229,16 @@ def _fetch_anizip_summary(mal_id):
 
     episodes = data.get('episodes') or {}
     numbers = sorted(int(number) for number in episodes if str(number).isdigit())
-    first = episodes.get(str(numbers[0]), {}) if numbers else {}
+    first_key = numbers[0] if numbers else 1
+    first = episodes.get(str(first_key), {}) if numbers else {}
     season = first.get('seasonNumber')
     episode_number = first.get('episodeNumber')
     absolute_number = first.get('absoluteEpisodeNumber')
     offset = 0
-    if isinstance(episode_number, int) and isinstance(absolute_number, int) and absolute_number > episode_number:
-        offset = absolute_number - episode_number
+    if isinstance(absolute_number, int) and absolute_number > first_key:
+        offset = absolute_number - first_key
+    elif isinstance(episode_number, int) and episode_number > first_key:
+        offset = episode_number - first_key
 
     return {
         'season': season if isinstance(season, int) and season > 0 else None,
@@ -282,12 +285,15 @@ def get_source_context(mal_id, kodi_meta, stored_season, episode):
             summary = get_anizip_summary(mal_id)
             offset = (summary or {}).get('offset') or 0
     try:
-        abs_ep = int(episode) + int(offset) if offset and episode is not None else None
+        offset_int = int(offset or 0)
+        abs_ep = int(episode) + offset_int if offset_int and episode is not None else None
     except (ValueError, TypeError):
+        offset_int = 0
         abs_ep = None
     return season, {
         'season_source': source,
         'absolute_episode': abs_ep,
+        'episode_offset': offset_int,
     }
 
 

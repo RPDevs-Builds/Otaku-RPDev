@@ -42,6 +42,32 @@ def _enrich_sub_fields_from_mappings(mal_id, imdb_id='', year='', tvshow='', ori
     return imdb_id, year, tvshow, original_title, season
 
 
+def _apply_split_cour_episode_offset(mal_id, tvshow, season, episode, local_episode='', episode_offset=0):
+    """Map local split-cour episode (e.g. Part 2 Ep 2) to TVDB/IMDb global episode (S01E14) and base title."""
+    raw_ep = str(episode or '').strip()
+    raw_local = str(local_episode or '').strip()
+    try:
+        existing_off = int(episode_offset or 0)
+    except (ValueError, TypeError):
+        existing_off = 0
+
+    if existing_off > 0:
+        base_show = source_utils.strip_part_suffix(tvshow) or tvshow
+        return base_show, raw_ep, (raw_local or raw_ep), existing_off
+
+    if mal_id and raw_ep.isdigit():
+        try:
+            off = int(database.get_episode_offset_from_mappings(mal_id, int(raw_ep)) or 0)
+        except Exception:
+            off = 0
+        if off > 0:
+            global_ep = str(int(raw_ep) + off)
+            base_show = source_utils.strip_part_suffix(tvshow) or tvshow
+            return base_show, global_ep, raw_ep, off
+
+    return tvshow, raw_ep, (raw_local or raw_ep), 0
+
+
 def _resolve_anime_ids_and_groups(mal_id, season='', episode='', filename=''):
     """Resolve anime tracker IDs (anilist/anidb/kitsu/anidb_ep_id) and release/preferred groups."""
     anilist_id = ''
@@ -103,8 +129,20 @@ def publish_active_playback_meta(video_info: Optional[Dict[str, Any]], mal_id: s
         imdb_id, year, tvshow, original_title, season = _enrich_sub_fields_from_mappings(
             mal_id, imdb_id=imdb_id, year=year, tvshow=tvshow, original_title=original_title, season=season
         )
+        raw_tvshow = tvshow
+        base_tvshow, global_ep, local_ep, ep_offset = _apply_split_cour_episode_offset(
+            mal_id, tvshow, season, episode
+        )
+        if ep_offset > 0:
+            if not original_title and raw_tvshow and raw_tvshow != base_tvshow:
+                original_title = raw_tvshow
+            tvshow = base_tvshow
+            episode = global_ep
+            info = dict(info)
+            info['tvshowtitle'] = tvshow
+            info['episode'] = episode
         eff_filename = str(filename or info.get('release_title') or source_utils.format_video_filename(info) or '')
-        anime_ctx = _resolve_anime_ids_and_groups(mal_id, season=season, episode=episode, filename=eff_filename)
+        anime_ctx = _resolve_anime_ids_and_groups(mal_id, season=season, episode=local_ep or episode, filename=eff_filename)
 
         payload = {
             'mal_id': str(mal_id or ''),
@@ -117,9 +155,12 @@ def publish_active_playback_meta(video_info: Optional[Dict[str, Any]], mal_id: s
             'preferred_group': anime_ctx['preferred_group'],
             'title': title,
             'tvshow': tvshow,
+            'base_tvshow': base_tvshow if ep_offset > 0 else '',
             'original_title': original_title,
             'season': season,
             'episode': episode,
+            'local_episode': local_ep,
+            'episode_offset': ep_offset,
             'year': year,
             'filename': eff_filename,
         }
@@ -231,6 +272,9 @@ def get_meta_from_player(
 
     # 0. Active Otaku playback context (rich MAL/IMDb/Romaji/release filename metadata)
     active = get_active_playback_meta()
+    local_episode = ''
+    episode_offset = 0
+    base_tvshow = ''
     if active:
         mal_id = str(active.get('mal_id') or '')
         imdb_id = str(active.get('imdb_id') or '')
@@ -239,6 +283,12 @@ def get_meta_from_player(
         original_title = str(active.get('original_title') or '')
         season = str(active.get('season') or '')
         episode = str(active.get('episode') or '')
+        local_episode = str(active.get('local_episode') or '')
+        try:
+            episode_offset = int(active.get('episode_offset') or 0)
+        except (ValueError, TypeError):
+            episode_offset = 0
+        base_tvshow = str(active.get('base_tvshow') or '')
         year = str(active.get('year') or '')
         filename = str(active.get('filename') or '')
 
@@ -278,6 +328,20 @@ def get_meta_from_player(
     imdb_id, year, tvshow, original_title, season = _enrich_sub_fields_from_mappings(
         mal_id, imdb_id=imdb_id, year=year, tvshow=tvshow, original_title=original_title, season=season
     )
+    raw_tvshow = tvshow
+    resolved_base, resolved_ep, resolved_local_ep, resolved_off = _apply_split_cour_episode_offset(
+        mal_id, tvshow, season, episode, local_episode=local_episode, episode_offset=episode_offset
+    )
+    if resolved_off > 0:
+        if not original_title and raw_tvshow and raw_tvshow != resolved_base:
+            original_title = raw_tvshow
+        tvshow = resolved_base
+        episode = resolved_ep
+        local_episode = resolved_local_ep
+        episode_offset = resolved_off
+        base_tvshow = base_tvshow or resolved_base
+    elif not local_episode:
+        local_episode = resolved_local_ep
 
     # 3. Clean Filename
     if not filename:
@@ -320,7 +384,7 @@ def get_meta_from_player(
     else:
         clean_langs = [languages.to_english_name(pref_code)]
 
-    anime_ctx = _resolve_anime_ids_and_groups(mal_id, season=season, episode=episode, filename=filename)
+    anime_ctx = _resolve_anime_ids_and_groups(mal_id, season=season, episode=local_episode or episode, filename=filename)
     anilist_id = str(active.get('anilist_id') or anime_ctx['anilist_id'] or '') if active else anime_ctx['anilist_id']
     anidb_id = str(active.get('anidb_id') or anime_ctx['anidb_id'] or '') if active else anime_ctx['anidb_id']
     anidb_ep_id = str(active.get('anidb_ep_id') or anime_ctx['anidb_ep_id'] or '') if active else anime_ctx['anidb_ep_id']
@@ -346,6 +410,9 @@ def get_meta_from_player(
         kitsu_id=kitsu_id,
         release_group=release_group,
         preferred_group=preferred_group,
+        local_episode=local_episode,
+        episode_offset=episode_offset,
+        base_tvshow=base_tvshow,
     )
 
 
@@ -421,9 +488,21 @@ def get_meta_from_dict(video_info: Dict[str, Any], mal_id: Optional[str] = None)
     imdb_id, year, tvshow, original_title, season = _enrich_sub_fields_from_mappings(
         mal_id, imdb_id=imdb_id, year=year, tvshow=tvshow, original_title=original_title, season=season
     )
+    raw_tvshow = tvshow
+    base_tvshow, global_ep, local_ep, ep_offset = _apply_split_cour_episode_offset(
+        mal_id, tvshow, season, episode
+    )
+    eff_info = dict(video_info)
+    if ep_offset > 0:
+        if not original_title and raw_tvshow and raw_tvshow != base_tvshow:
+            original_title = raw_tvshow
+        tvshow = base_tvshow
+        episode = global_ep
+        eff_info['tvshowtitle'] = tvshow
+        eff_info['episode'] = episode
 
-    clean_filename = str(video_info.get('release_title') or source_utils.format_video_filename(video_info) or '')
-    anime_ctx = _resolve_anime_ids_and_groups(mal_id, season=season, episode=episode, filename=clean_filename)
+    clean_filename = str(eff_info.get('release_title') or source_utils.format_video_filename(eff_info) or '')
+    anime_ctx = _resolve_anime_ids_and_groups(mal_id, season=season, episode=local_ep or episode, filename=clean_filename)
     anilist_id = str((unique_ids.get('anilist_id') if isinstance(unique_ids, dict) else '') or anime_ctx['anilist_id'] or '')
     anidb_id = str((unique_ids.get('anidb') or unique_ids.get('anidb_id') if isinstance(unique_ids, dict) else '') or anime_ctx['anidb_id'] or '')
     anidb_ep_id = str(video_info.get('anidb_ep_id') or anime_ctx['anidb_ep_id'] or '')
@@ -455,4 +534,7 @@ def get_meta_from_dict(video_info: Dict[str, Any], mal_id: Optional[str] = None)
         kitsu_id=kitsu_id,
         release_group=anime_ctx['release_group'],
         preferred_group=anime_ctx['preferred_group'],
+        local_episode=local_ep,
+        episode_offset=ep_offset,
+        base_tvshow=base_tvshow if ep_offset > 0 else '',
     )

@@ -89,7 +89,8 @@ class Sources(TorrentScraperBase):
         # Primary episode search
         query = f'{show} "- {episode_zfill}"|"S{season_zfill}E{episode_zfill}"'
         if self.absolute_episode:
-            query += f'|"- {str(self.absolute_episode).zfill(2)}"'
+            abs_zfill = str(self.absolute_episode).zfill(2)
+            query += f'|"- {abs_zfill}"|"S{season_zfill}E{abs_zfill}"'
         params1 = {
             'q': self._sphinx_clean(query),
             'qx': 1,
@@ -142,6 +143,22 @@ class Sources(TorrentScraperBase):
             if self.anidb_id:
                 params4['aids'] = self.anidb_id
             search_tasks.append({'params': params4, 'name': 'season_variation'})
+
+        # Split-cour base-title search for absolute-numbered releases (e.g. "Dead Mount Death Play - 14" / "S01E14")
+        try:
+            part_int = int(part) if part is not None and str(part).isdigit() else 0
+        except (ValueError, TypeError):
+            part_int = 0
+        if self.absolute_episode or part_int >= 2:
+            stripped_bases = self._strip_part_titles(self._parse_titles(show))
+            if stripped_bases:
+                base_expr = '|'.join(f'({b})' for b in stripped_bases)
+                abs_zfill = str(self.absolute_episode).zfill(2) if self.absolute_episode else episode_zfill
+                cour_query = f'{base_expr} "- {abs_zfill}"|"S{season_zfill}E{abs_zfill}"'
+                search_tasks.append({
+                    'params': {'q': self._sphinx_clean(cour_query), 'qx': 1, 's': 'downloads', 'o': 'desc'},
+                    'name': 'split_cour_abs',
+                })
 
         if include_show_pack:
             show_params = {
@@ -211,6 +228,12 @@ class Sources(TorrentScraperBase):
         animetosho_sources = utils.parallel_process(cache_list, partial(_parse_entry, cached=True)) if cache_list else []
         if control.getBool('show.uncached') and uncashed_list:
             animetosho_sources += utils.parallel_process(uncashed_list, partial(_parse_entry, cached=False))
+
+        if self.absolute_episode is not None and str(self.absolute_episode).isdigit() and str(self.absolute_episode).lstrip('0') != episode_zfill.lstrip('0'):
+            abs_zfill = str(self.absolute_episode).zfill(2)
+            for src in animetosho_sources:
+                if isinstance(src, dict):
+                    src['absolute_episode'] = abs_zfill
 
         control.log(f"AnimeTosho: Episode search complete - returning {len(animetosho_sources)} total sources")
         return animetosho_sources

@@ -473,13 +473,14 @@ class Premiumize:
             folder_details = [i for i in folder_details if source_utils.is_file_ext_valid(i.get('path') or i.get('link', ''))]
             filter_list = [i for i in folder_details]
 
+            ep_spec = f"{source['absolute_episode']}|{source['episode_re']}" if source.get('absolute_episode') else source['episode_re']
             if pack_select:
-                identified_file = source_utils.get_best_match('path', folder_details, source['episode_re'], pack_select)
+                identified_file = source_utils.get_best_match('path', folder_details, ep_spec, pack_select, source.get('filename'))
                 stream_link = identified_file.get('link') if identified_file else None
             elif len(filter_list) == 1:
                 stream_link = filter_list[0]['link']
             elif len(filter_list) > 1:
-                identified_file = source_utils.get_best_match('path', folder_details, source['episode_re'])
+                identified_file = source_utils.get_best_match('path', folder_details, ep_spec, filename=source.get('filename'))
                 stream_link = identified_file.get('link') if identified_file else None
                 if not stream_link:
                     if identified_file and identified_file.get('path') == '' and 'link' not in identified_file:

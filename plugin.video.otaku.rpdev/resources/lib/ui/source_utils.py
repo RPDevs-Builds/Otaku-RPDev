@@ -616,9 +616,10 @@ def isolate_show_title(raw_title):
     # 5. Strip release-version suffix adjacent to bracketed tags (e.g. "(Season 1) V2 [1080p]")
     text = re.sub(r'(?<=[\)\]])\s+v[2-9]\b(?=\s*(?:\[|\(|$))', '', text, flags=re.IGNORECASE)
 
-    # 6. Remove media patterns (resolution, codecs, etc.) and bracketed text
+    # 6. Remove media patterns (resolution, codecs, etc.) and bracketed/curly-braced text
     text = remove_patterns(text)
     text = _RE_BRACKETS_AND_PARENS.sub('', text)
+    text = re.sub(r'\{[^}]*\}', '', text)
     text = _RE_COLLAPSE_SPACES.sub(' ', text).strip()
 
     # 6b. Strip bundled "+ OVA" / "+ Special" extras after bracket stripping so
@@ -1036,26 +1037,55 @@ def get_fuzzy_match(query, filenames):
 _RE_SQUARE_BRACKETS = re.compile(r'\[.*?\]')
 
 
+def _parse_episode_candidates(episode):
+    """Normalize episode spec ('02', '14|02', or iterable) into ordered deduplicated strings."""
+    if episode is None:
+        return ['']
+    if isinstance(episode, (list, tuple)):
+        raw = [str(x).strip() for x in episode if x is not None and str(x).strip()]
+    else:
+        raw = [p.strip() for p in str(episode).split('|') if p.strip()]
+    seen = set()
+    out = []
+    for item in raw:
+        key = item.lstrip('0') or '0'
+        if key not in seen:
+            seen.add(key)
+            out.append(item)
+    return out or [str(episode)]
+
+
 def get_best_match(dict_key, dictionary_list, episode, pack_select=False, filename=None):
     control.setBool('best_match', True)
-    regex = get_cache_check_reg(episode)
-    files = []
+    candidates = _parse_episode_candidates(episode)
+    valid_files = []
     for i in dictionary_list:
         path = _RE_SQUARE_BRACKETS.sub('', i[dict_key].split('/')[-1])
         if not is_file_ext_valid(path):
             continue
         if filename and filename in i.get(dict_key, ''):
             return i
-        i['regex_matches'] = regex.findall(path)
-        files.append(i)
+        valid_files.append((i, path))
+
     if pack_select:
-        files = user_select(files, dict_key)
+        files = user_select([i for i, _ in valid_files], dict_key)
     else:
-        files = [i for i in files if len(i['regex_matches']) > 0]
-        if len(files) == 0:
+        matched_files = []
+        for ep_cand in candidates:
+            regex = get_cache_check_reg(ep_cand)
+            pass_matches = []
+            for item, clean_path in valid_files:
+                hits = regex.findall(clean_path)
+                if hits:
+                    item['regex_matches'] = hits
+                    pass_matches.append(item)
+            if pass_matches:
+                matched_files = pass_matches
+                break
+        if len(matched_files) == 0:
             control.setBool('best_match', False)
             return {dict_key: '', 'path': ''}
-        files = sorted(files, key=lambda x: len(' '.join(list(x['regex_matches'][0]))), reverse=True)
+        files = sorted(matched_files, key=lambda x: len(' '.join(list(x['regex_matches'][0]))), reverse=True)
         if len(files) != 1:
             files = user_select(files, dict_key)
 
@@ -1089,7 +1119,15 @@ _RE_FILTER_EPISODE = re.compile(r"""(?ix)
     (\d{1,4})\s+(\d{1,4})             # standalone episode range
 """)
 _RE_FILTER_EPISODE_RANGE = re.compile(r"(\d{1,4})\s*[~\-]\s*(\d{1,4})")
-_RE_FILTER_PART = re.compile(r"(?i)\b(?:part|cour)[ ._-]?(\d+)(?:[&-](\d+))?\b")
+_RE_FILTER_PART = re.compile(
+    r"(?i)\b(?:(?:part|cour)[ ._-]?0*(\d+|[ivx]+)(?:[&-]0*(\d+))?|0*(\d+)(?:st|nd|rd|th)[ ._-]+(?:part|cour))\b"
+)
+_PART_ROMAN_TO_NUM = {'i': '1', 'ii': '2', 'iii': '3', 'iv': '4', 'v': '5'}
+_RE_PART_SUFFIX = re.compile(
+    r"(?i)(?:[:\s\-–—]+|\s*\(\s*)"
+    r"(?:(?:part|cour)\s*0*(?:\d+|[ivx]+)|0*\d+(?:st|nd|rd|th)\s*(?:part|cour))"
+    r"(?:\s*\))?\s*$"
+)
 _RE_FILTER_TRAILING_NUMBER = re.compile(r"""(?ix)
     \b(?:[a-z]{3,})\s+(\d{1,3})\b
 """)
@@ -1158,6 +1196,78 @@ def expand_sequel_season_aliases(target_title, aliases, season):
     return out
 
 
+def strip_part_suffix(title):
+    """Strip trailing 'Part N' / 'Cour N' / '2nd Cour' / 'Part II' suffix from an anime title."""
+    if not title or not isinstance(title, str):
+        return ''
+    cleaned = _RE_PART_SUFFIX.sub('', title.strip()).strip(' :-–—')
+    return cleaned if len(cleaned) >= 2 else title.strip()
+
+
+def _ordinal_word(num):
+    n = int(num)
+    if 10 <= (n % 100) <= 20:
+        sfx = 'th'
+    else:
+        sfx = {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')
+    return f"{n}{sfx}"
+
+
+def expand_split_cour_aliases(target_title, aliases, part=None, absolute_episode=None):
+    """For split-cour anime (part >= 2 or absolute_episode set, e.g. 'Dead Mount Death Play Part 2'),
+    append base series title ('Dead Mount Death Play') and equivalent Part/Cour variants
+    ('Dead Mount Death Play Cour 2', 'Dead Mount Death Play 2nd Cour') so absolute-numbered
+    releases ('- 14', 'S01E14') and Cour-labeled fansubs pass title scoring cleanly.
+    """
+    out = list(aliases) if aliases else []
+    try:
+        part_int = int(part) if part is not None and str(part).isdigit() else None
+    except (ValueError, TypeError):
+        part_int = None
+
+    seed_titles = ([target_title] if target_title else []) + list(out)
+    if not part_int:
+        for t in seed_titles:
+            if not isinstance(t, str):
+                continue
+            m = _RE_FILTER_PART.search(t)
+            if m:
+                raw_p = (m.group(1) or m.group(3) or '').lower()
+                raw_p = _PART_ROMAN_TO_NUM.get(raw_p, raw_p)
+                if raw_p.isdigit() and int(raw_p) >= 2:
+                    part_int = int(raw_p)
+                    break
+
+    if not ((part_int and part_int >= 2) or absolute_episode is not None):
+        return out
+
+    seen = {str(target_title).strip().lower()} if target_title else set()
+    for a in out:
+        if isinstance(a, str) and a.strip():
+            seen.add(a.strip().lower())
+
+    def _add(val):
+        cleaned = (val or '').strip()
+        if cleaned and cleaned.lower() not in seen:
+            seen.add(cleaned.lower())
+            out.append(cleaned)
+
+    for t in seed_titles:
+        if not isinstance(t, str):
+            continue
+        t_clean = t.strip()
+        if not t_clean:
+            continue
+        base = strip_part_suffix(t_clean)
+        if base and base.lower() != t_clean.lower() and len(base) >= 3:
+            _add(base)
+            if part_int and part_int >= 2:
+                _add(f"{base} Part {part_int}")
+                _add(f"{base} Cour {part_int}")
+                _add(f"{base} {_ordinal_word(part_int)} Cour")
+    return out
+
+
 def filter_sources(provider, torrent_list, mal_id, season=None, episode=None, part=None, anidb_id=True, show_title=None, aliases=None, season_source=None, absolute_episode=None):
     from resources.lib.ui import database
     """
@@ -1192,6 +1302,10 @@ def filter_sources(provider, torrent_list, mal_id, season=None, episode=None, pa
         if (show_title or merged_aliases)
         else merged_aliases
     )
+    if show_title or effective_aliases:
+        effective_aliases = expand_split_cour_aliases(
+            show_title, effective_aliases, part=part, absolute_episode=absolute_episode
+        )
     check_season = (provider not in _ID_BASED_PROVIDERS) and (season_source != 'default')
 
     def _run_pass(enforce_season):
@@ -1253,7 +1367,9 @@ def filter_sources(provider, torrent_list, mal_id, season=None, episode=None, pa
             for match in part_matches:
                 for group in match:
                     if group:
-                        extracted_parts.append(group)
+                        norm_p = _PART_ROMAN_TO_NUM.get(group.lower(), group.lstrip('0') or '0')
+                        if norm_p not in extracted_parts:
+                            extracted_parts.append(norm_p)
 
             season_matches = regex_season.findall(title) + regex_ordinal_season.findall(title)
             extracted_seasons = ", ".join(season_matches) if season_matches else None
@@ -1323,14 +1439,38 @@ def filter_sources(provider, torrent_list, mal_id, season=None, episode=None, pa
 
             valid = True
             absolute_match = False
+            has_explicit_target_part = False
+            if part and extracted_parts:
+                try:
+                    req_part_i = int(part)
+                    has_explicit_target_part = any(
+                        p.isdigit() and int(p) == req_part_i for p in extracted_parts
+                    )
+                except (ValueError, TypeError):
+                    has_explicit_target_part = False
+
+            split_cour_strict = (
+                absolute_episode is not None
+                and episode is not None
+                and str(episode).isdigit()
+                and int(absolute_episode) != int(episode)
+                and not has_explicit_target_part
+                and provider not in _ID_BASED_PROVIDERS
+            )
 
             if episode and extracted_episode:
                 if "-" in extracted_episode:
                     try:
                         start, end = extracted_episode.split("-", 1)
                         req_ep = int(episode)
-                        if not (int(start) <= req_ep <= int(end)):
-                            if absolute_episode is not None and (int(start) <= int(absolute_episode) <= int(end)):
+                        start_i, end_i = int(start), int(end)
+                        if split_cour_strict:
+                            if start_i <= int(absolute_episode) <= end_i:
+                                absolute_match = True
+                            else:
+                                valid = False
+                        elif not (start_i <= req_ep <= end_i):
+                            if absolute_episode is not None and (start_i <= int(absolute_episode) <= end_i):
                                 absolute_match = True
                             else:
                                 valid = False
@@ -1340,7 +1480,12 @@ def filter_sources(provider, torrent_list, mal_id, season=None, episode=None, pa
                     try:
                         req_ep = int(episode)
                         episode_nums = [int(e.strip()) for e in extracted_episode.split(",") if e.strip().isdigit()]
-                        if req_ep not in episode_nums:
+                        if split_cour_strict:
+                            if int(absolute_episode) in episode_nums:
+                                absolute_match = True
+                            else:
+                                valid = False
+                        elif req_ep not in episode_nums:
                             if absolute_episode is not None and int(absolute_episode) in episode_nums:
                                 absolute_match = True
                             else:
@@ -1724,7 +1869,7 @@ def is_season_pack(source, is_show_pack=False):
     return False
 
 
-def season_pack_covers_episode(source, episode_num, total_episodes=None):
+def season_pack_covers_episode(source, episode_num, total_episodes=None, absolute_episode=None):
     """
     Check if a season pack source covers a specific episode number.
     """
@@ -1734,11 +1879,17 @@ def season_pack_covers_episode(source, episode_num, total_episodes=None):
         ep_int = int(episode_num)
     except (ValueError, TypeError):
         return False
+    try:
+        abs_int = int(absolute_episode) if absolute_episode is not None else None
+    except (ValueError, TypeError):
+        abs_int = None
 
     title = source.get('release_title') or source.get('name') or source.get('filename') or ''
     r = extract_episode_range(title)
     if r is not None:
         start, end = r
+        if abs_int is not None and start <= abs_int <= end:
+            return True
         return start <= ep_int <= end
 
     if total_episodes:

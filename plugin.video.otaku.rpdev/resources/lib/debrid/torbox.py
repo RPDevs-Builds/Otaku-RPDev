@@ -361,7 +361,8 @@ class TorBox:
         if status == 'completed':
             control.ok_dialog(heading, "This file has been added to your Cloud")
             folder_details = [{'fileId': x['id'], 'path': x['name']} for x in torrent_info['files']]
-            selected_file = source_utils.get_best_match('path', folder_details, source['episode_re'], pack_select)
+            ep_spec = f"{source['absolute_episode']}|{source['episode_re']}" if source.get('absolute_episode') else source['episode_re']
+            selected_file = source_utils.get_best_match('path', folder_details, ep_spec, pack_select, source.get('filename'))
             if selected_file and selected_file['fileId'] is not None:
                 stream_link = self.request_dl_link(torrent_id, selected_file['fileId'])
                 if self.autodelete:

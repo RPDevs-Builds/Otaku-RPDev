@@ -24,7 +24,14 @@ _ROMAN_PARTS = {
     '1': 1, '2': 2, '3': 3, '4': 4, '5': 5
 }
 
-_RE_PART_OR_COUR = re.compile(r'\b(?:part|cour)\s*([0-9]+|[ivx]+)\b', re.IGNORECASE)
+_RE_PART_OR_COUR = re.compile(
+    r'\b(?:(?:part|cour)\s*0*([0-9]+|[ivx]+)|0*([0-9]+)(?:st|nd|rd|th)\s*(?:part|cour))\b',
+    re.IGNORECASE,
+)
+_RE_SINGLE_EP_MARKER = re.compile(
+    r'(?:^|[\s._\-\[])(?:s\d{1,2}[._\s-]?e0*(\d{1,4})|-\s*0*(\d{1,4}))(?:v\d)?(?:[\s._\-\]\(\[]|$)',
+    re.IGNORECASE,
+)
 _RE_BATCH_RANGE = re.compile(r'[\(\[\s]([0-9]{1,4})\s*[-~–]\s*([0-9]{1,4})[\)\]\s]')
 _EP_TITLE = re.compile(r'(?i)s\d{1,2}[ ._-]?e\d{1,4}[ ._-]+(.+)')
 _TITLE_END = re.compile(
@@ -213,10 +220,10 @@ def _user_wants_chinese():
 
 
 def _extract_part_from_title(title_lower):
-    """Extract explicit 'Part X' or 'Cour X' from title string."""
+    """Extract explicit 'Part X', 'Cour X', or '2nd Cour' from title string."""
     m = _RE_PART_OR_COUR.search(title_lower)
     if m:
-        val = m.group(1).lower()
+        val = (m.group(1) or m.group(2) or '').lower().lstrip('0') or '0'
         return _ROMAN_PARTS.get(val)
     return None
 
@@ -322,14 +329,14 @@ def filter_sources(sources, mal_id=None, episode=1, season=None, part=None):
                 dropped_part_mismatch += 1
                 continue
 
-        # 3. Batch episode range check for multi-part anime
+        # 3. Batch & single-episode range check for multi-part anime
         if offset > 0:
+            found_part = _extract_part_from_title(title_lower)
             batch_start, batch_end = _extract_batch_range(title_lower)
             if batch_start is not None and batch_end is not None:
-                found_part = _extract_part_from_title(title_lower)
                 if found_part == target_part:
-                    # Batch explicitly declared for this part, so verify ep_num
-                    if not (batch_start <= ep_num <= batch_end):
+                    # Batch explicitly declared for this part, so verify either local ep_num or global_ep
+                    if not (batch_start <= ep_num <= batch_end or batch_start <= global_ep <= batch_end):
                         dropped_batch_mismatch += 1
                         continue
                 else:
@@ -337,6 +344,20 @@ def filter_sources(sources, mal_id=None, episode=1, season=None, part=None):
                     if not (batch_start <= global_ep <= batch_end):
                         dropped_batch_mismatch += 1
                         continue
+            elif found_part != target_part:
+                # Reject unmarked Part 1 single-episode leaks (e.g. S01E02 or "- 02" when Part 2 Ep 2 = global 14)
+                ep_m = _RE_SINGLE_EP_MARKER.search(title_lower)
+                if ep_m:
+                    rel_ep = int(ep_m.group(1) or ep_m.group(2))
+                    if rel_ep == ep_num and rel_ep != global_ep:
+                        fn_lower = str(src.get('filename') or '').lower()
+                        fn_confirms_global = bool(
+                            fn_lower and re.search(rf'(?:e|-\s*|\b)0*{global_ep}(?:v\d)?\b', fn_lower)
+                        )
+                        is_embed = str(src.get('type') or '').lower() in ('embed', 'direct')
+                        if not fn_confirms_global and not is_embed:
+                            dropped_part_mismatch += 1
+                            continue
 
         filtered.append(src)
 

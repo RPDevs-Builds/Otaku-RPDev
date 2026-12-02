@@ -202,8 +202,14 @@ class JimakuService:
         files_url = f"{BASE_URL}/entries/{entry_id}/files"
         params: Dict[str, Any] = {}
         ep_int: Optional[int] = None
-        if meta.is_tvshow and meta.episode and str(meta.episode).isdigit():
-            ep_int = int(meta.episode)
+        local_ep_raw = str(getattr(meta, 'local_episode', '') or '').strip()
+        use_local = (
+            matched_via in ('anilist_id', 'mal_id', 'kitsu_id')
+            and local_ep_raw.isdigit()
+            and local_ep_raw != str(meta.episode or '').strip()
+        )
+        if meta.is_tvshow and (use_local or (meta.episode and str(meta.episode).isdigit())):
+            ep_int = int(local_ep_raw) if use_local else int(meta.episode)
             params['episode'] = str(ep_int)
 
         res, aborted = _get_with_429_retry(files_url, headers=headers, params=params or None, timeout=timeout)
@@ -214,6 +220,14 @@ class JimakuService:
             return []
 
         files = _parse_json_response(res)
+        if (not isinstance(files, list) or not files) and use_local and meta.episode and str(meta.episode).isdigit():
+            ep_int = int(meta.episode)
+            res2, aborted2 = _get_with_429_retry(files_url, headers=headers, params={'episode': str(ep_int)}, timeout=timeout)
+            if aborted2:
+                return []
+            status2 = getattr(res2, 'status_code', None) if res2 is not None else None
+            if isinstance(status2, int) and status2 == 200:
+                files = _parse_json_response(res2)
         if not isinstance(files, list):
             return []
 

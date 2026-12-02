@@ -464,7 +464,8 @@ class RealDebrid:
             if len(torrent_info['files']) == 1:
                 best_match = torrent_files[0]
             else:
-                best_match = source_utils.get_best_match('path', torrent_files, source['episode_re'], pack_select)
+                ep_spec = f"{source['absolute_episode']}|{source['episode_re']}" if source.get('absolute_episode') else source['episode_re']
+                best_match = source_utils.get_best_match('path', torrent_files, ep_spec, pack_select, source.get('filename'))
 
             if not best_match or not best_match['path']:
                 self.deleteTorrent(torrent_id)

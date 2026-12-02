@@ -206,7 +206,7 @@ def test_animetosho_eid_inline_attachments_and_xz_download_pipeline(tmp_path, mo
 
     def _fake_get(url, timeout=None, **kwargs):
         requested_urls.append(url)
-        if 'feed.animetosho.org/json' in url:
+        if 'feed.animetosho.net/json' in url:
             return _resp(200, json_data=feed_entries)
         if url.endswith('eng.ass.xz'):
             return _resp(200, content=xz_payload)

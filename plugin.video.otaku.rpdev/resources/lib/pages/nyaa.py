@@ -75,7 +75,8 @@ class Sources(TorrentScraperBase):
         # Primary episode search
         query1 = f'{show} "- {episode_zfill}"|"S{season_zfill}E{episode_zfill}"'
         if self.absolute_episode:
-            query1 += f'|"- {str(self.absolute_episode).zfill(2)}"'
+            abs_zfill = str(self.absolute_episode).zfill(2)
+            query1 += f'|"- {abs_zfill}"|"S{season_zfill}E{abs_zfill}"'
         search_tasks.append({
             'query': query1,
             'params': {'f': '0', 'c': '1_0', 'q': query1.replace(' ', '+'), 's': 'downloads', 'o': 'desc'},
@@ -156,6 +157,31 @@ class Sources(TorrentScraperBase):
                     'name': 'sequel_season_base'
                 })
 
+        # Split-cour base-title search (e.g. "Dead Mount Death Play Part 2" -> "(Dead Mount Death Play) - 14|S01E14")
+        try:
+            part_int = int(part) if part is not None and str(part).isdigit() else 0
+        except (ValueError, TypeError):
+            part_int = 0
+        if self.absolute_episode or part_int >= 2:
+            stripped_bases = self._strip_part_titles(self._parse_titles(show))
+            if stripped_bases:
+                base_expr = '|'.join(f'({b})' for b in stripped_bases)
+                abs_zfill = str(self.absolute_episode).zfill(2) if self.absolute_episode else episode_zfill
+                query_cour = f'{base_expr} "- {abs_zfill}"|"S{season_zfill}E{abs_zfill}"'
+                search_tasks.append({
+                    'query': query_cour,
+                    'params': {'f': '0', 'c': '1_0', 'q': query_cour.replace(' ', '+'), 's': 'downloads', 'o': 'desc'},
+                    'name': 'split_cour_abs'
+                })
+                if status in ["FINISHED", "Finished Airing"]:
+                    query_cour_batch = f'{base_expr} "Batch"|"Complete"|"S{season_zfill}"|"Dual Audio"|"English Dub"'
+                    search_tasks.append({
+                        'query': query_cour_batch,
+                        'params': {'f': '0', 'c': '1_0', 'q': query_cour_batch.replace(' ', '+'), 's': 'seeders', 'o': 'desc'},
+                        'name': 'split_cour_batch',
+                        'is_show_pack': True,
+                    })
+
         if include_show_pack:
             search_tasks.append({
                 'query': show,
@@ -211,6 +237,12 @@ class Sources(TorrentScraperBase):
         nyaa_sources = utils.parallel_process(cache_list, partial(_parse_entry, cached=True)) if cache_list else []
         if control.getBool('show.uncached') and uncashed_list:
             nyaa_sources += utils.parallel_process(uncashed_list, partial(_parse_entry, cached=False))
+
+        if self.absolute_episode is not None and str(self.absolute_episode).isdigit() and str(self.absolute_episode).lstrip('0') != episode_zfill.lstrip('0'):
+            abs_zfill = str(self.absolute_episode).zfill(2)
+            for src in nyaa_sources:
+                if isinstance(src, dict):
+                    src['absolute_episode'] = abs_zfill
 
         control.log(f"Nyaa: Episode search complete - returning {len(nyaa_sources)} total sources")
         return nyaa_sources

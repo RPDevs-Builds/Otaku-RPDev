@@ -18,6 +18,8 @@ class Sources(TorrentScraperBase):
         self.imdb_id = None
         self.thetvdb_season = None
         self.rescrape = False
+        self.filter_kwargs = {}
+        self.absolute_episode = None
 
     def _build_config(self):
         providers = control.getStringList('torrentio.config')
@@ -25,9 +27,11 @@ class Sources(TorrentScraperBase):
             return f"providers={','.join(providers)}"
         return ''
 
-    def get_sources(self, query, mal_id, episode, status, media_type, season=None, part=None, rescrape=False):
+    def get_sources(self, query, mal_id, episode, status, media_type, season=None, part=None, rescrape=False, hints=None):
         self.media_type = media_type
         self.rescrape = rescrape
+        self.filter_kwargs = source_utils.filter_kwargs(hints)
+        self.absolute_episode = (hints or {}).get('absolute_episode')
 
         show_ids = database.resolve_mappings_with_fallback(
             mal_id,
@@ -68,7 +72,8 @@ class Sources(TorrentScraperBase):
             stream_id = f"kitsu:{self.kitsu_id}:{ep_int}"
         else:
             season_num = int(season or self.thetvdb_season or 1)
-            stream_id = f"{self.imdb_id}:{season_num}:{ep_int}"
+            imdb_ep = int(self.absolute_episode) if self.absolute_episode else ep_int
+            stream_id = f"{self.imdb_id}:{season_num}:{imdb_ep}"
         url = f"{self._BASE_URL}{path}/stream/series/{stream_id}.json"
         control.log(f"Torrentio: Fetching episode sources from {stream_id}")
 
@@ -86,7 +91,9 @@ class Sources(TorrentScraperBase):
             return []
 
         season_int = int(season) if season else None
-        filtered_list = source_utils.filter_sources('torrentio', list_, mal_id, season_int, ep_int, part)
+        filtered_list = source_utils.filter_sources(
+            'torrentio', list_, mal_id, season_int, ep_int, part, **self.filter_kwargs
+        )
         control.log(f"Torrentio: {len(filtered_list)} sources after filtering")
         return self._check_debrid_cache_and_build(
             filtered_list,

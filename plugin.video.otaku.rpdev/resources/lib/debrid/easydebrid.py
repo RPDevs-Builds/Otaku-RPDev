@@ -57,7 +57,7 @@ class EasyDebrid:
             control.ok_dialog(control.ADDON_NAME, f'EasyDebrid {control.lang(30084)}')
         return bool(resp and "id" in resp)
 
-    def resolve_hoster(self, endpoint, episode, pack_select):
+    def resolve_hoster(self, endpoint, episode, pack_select, filename=None):
         """
         Generate a debrid link using /link/generate.
         If pack_select is True and multiple files are returned,
@@ -71,7 +71,7 @@ class EasyDebrid:
         files = resp.get('files')
         if isinstance(files, list) and episode:
             # Always use get_best_match for episode matching
-            best_match = source_utils.get_best_match('filename', files, episode, pack_select)
+            best_match = source_utils.get_best_match('filename', files, episode, pack_select, filename)
             if best_match and best_match.get('url'):
                 return best_match['url']
             # If no match, get_best_match will handle user selection or return empty
@@ -99,7 +99,7 @@ class EasyDebrid:
         Since EasyDebrid does not support adding a magnet,
         resolve its link by generating a debrid link for the provided magnet URL.
         """
-        return self.resolve_hoster(magnet, episode, pack_select)
+        return self.resolve_hoster(magnet, episode, pack_select, filename=filename)
 
     def resolve_cloud(self, source, pack_select):
         # EasyDebrid does not support cloud/torrent caching.
