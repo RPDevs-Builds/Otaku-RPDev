@@ -37,10 +37,11 @@ def _get_api_url() -> str:
 class BSPlayerService:
     service_name = 'bsplayer'
     display_name = 'BSPlayer'
+    uses_title_query = False
 
     @classmethod
     def search(cls, meta: VideoMeta, settings: Dict[str, Any]) -> List[SubtitleResult]:
-        timeout = float(settings.get('subtitles.timeout', 15) or 15)
+        timeout = min(float(settings.get('subtitles.timeout', 15) or 15), 8.0)
         url = _get_api_url()
 
         lang_code = languages.to_iso639_2(meta.preferred_lang)

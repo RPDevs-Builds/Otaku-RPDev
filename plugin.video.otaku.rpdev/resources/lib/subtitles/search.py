@@ -7,6 +7,7 @@
 import concurrent.futures
 import functools
 import re
+import time
 from typing import List, Dict, Any, Optional
 from contextlib import nullcontext
 from resources.lib.ui import client, control, domains, source_utils
@@ -325,6 +326,8 @@ def search_all_services(meta: VideoMeta, settings: Dict[str, Any]) -> List[Subti
         return []
 
     all_results: List[SubtitleResult] = []
+    search_budget_s = timeout + 5.0
+    search_deadline = time.monotonic() + search_budget_s
 
     def _query(svc_tuple):
         svc_name, svc_cls = svc_tuple
@@ -334,7 +337,15 @@ def search_all_services(meta: VideoMeta, settings: Dict[str, Any]) -> List[Subti
                 # Query with primary title
                 res = svc_cls.search(meta, settings)
                 # If no results and an alternative original/romaji title exists, probe secondary title
-                if not res and not meta.is_manual_search and meta.original_title and meta.original_title.lower() != (meta.tvshow or meta.title).lower():
+                # only for title-searching providers and while >= 2.5s budget remains.
+                if (
+                    not res
+                    and not meta.is_manual_search
+                    and getattr(svc_cls, 'uses_title_query', True)
+                    and meta.original_title
+                    and meta.original_title.lower() != (meta.tvshow or meta.title).lower()
+                    and (search_deadline - time.monotonic()) > 2.5
+                ):
                     alt_meta = VideoMeta(
                         title=meta.original_title if meta.is_movie else meta.title,
                         tvshow=meta.original_title if meta.is_tvshow else '',
@@ -368,13 +379,16 @@ def search_all_services(meta: VideoMeta, settings: Dict[str, Any]) -> List[Subti
             control.log(f"Native Subtitles provider {svc_name} error: {e}", 'warning')
             return []
 
-    # Run in parallel across thread pool
+    # Run in parallel across thread pool without blocking shutdown on hung providers after timeout
     max_workers = min(len(enabled_services), 8)
     provider_counts: Dict[str, int] = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
-        future_map = {executor.submit(_query, svc): svc[0] for svc in enabled_services}
+    timed_out = False
+    timed_out_providers: List[str] = []
+    executor = concurrent.futures.ThreadPoolExecutor(max_workers=max_workers)
+    future_map = {executor.submit(_query, svc): svc[0] for svc in enabled_services}
+    try:
         try:
-            for future in concurrent.futures.as_completed(future_map, timeout=timeout + 5):
+            for future in concurrent.futures.as_completed(future_map, timeout=search_budget_s):
                 svc_name = future_map[future]
                 try:
                     sub_list = future.result()
@@ -385,11 +399,36 @@ def search_all_services(meta: VideoMeta, settings: Dict[str, Any]) -> List[Subti
                     provider_counts[svc_name] = 0
                     control.log(f"Search future exception ({svc_name}): {e}", 'warning')
         except concurrent.futures.TimeoutError:
-            control.log("Native Subtitles: search_all_services timeout exceeded", 'warning')
+            timed_out = True
+            for fut, svc_name in future_map.items():
+                if svc_name not in provider_counts:
+                    if fut.done():
+                        try:
+                            sub_list = fut.result()
+                            provider_counts[svc_name] = len(sub_list) if sub_list else 0
+                            if sub_list:
+                                all_results.extend(sub_list)
+                        except Exception:
+                            provider_counts[svc_name] = 0
+                    else:
+                        timed_out_providers.append(svc_name)
+                        domains.adaptive_circuit_breaker.record_failure(f"sub_{svc_name}", category="subtitle")
+                        fut.cancel()
+            control.log(
+                f"Native Subtitles: search_all_services timeout exceeded (slow={timed_out_providers})",
+                'warning',
+            )
+    finally:
+        try:
+            executor.shutdown(wait=not timed_out, cancel_futures=True)
+        except TypeError:
+            executor.shutdown(wait=not timed_out)
 
-    if provider_counts:
-        summary = ", ".join(f"{k}={v}" for k, v in sorted(provider_counts.items()))
-        control.log(f"Native Subtitles: Provider results: {summary}", 'info')
+    if provider_counts or timed_out_providers:
+        summary_parts = [f"{k}={v}" for k, v in sorted(provider_counts.items())]
+        for slow_svc in sorted(timed_out_providers):
+            summary_parts.append(f"{slow_svc}=timeout")
+        control.log(f"Native Subtitles: Provider results: {', '.join(summary_parts)}", 'info')
 
     if not all_results:
         return []

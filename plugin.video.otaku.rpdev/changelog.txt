@@ -1,3 +1,9 @@
+Changelog v6.12.4 (2026-12-02):
+- Sub Timeout & Zip Ep Matching:
+  - Use non-blocking shutdown(wait=False) on timeout in search_all_services and guard alt_meta retries with remaining budget so hung subtitle providers never block results an extra 10-12s
+  - Cap BSPlayer SOAP search timeout to 8s and mark uses_title_query=False to eliminate duplicate alt_meta calls when IMDb ID is used
+  - Support start-of-filename and worded Episode patterns (05.srt, E05.srt, S01E05.srt, Episode 05.srt) in subtitles/archive.py for SubSource/zip subtitle archives
+
 Changelog v6.12.3 (2026-12-02):
 - Pack Size, WBDP & Part 2 Zips:
   - Fix Torrentio per-episode pack sizes being double-divided by 12 below minGB in sortSources (restoring EMBER Part 02, Yameii, and other cached packs) and deduplicate identical torrent hashes across providers

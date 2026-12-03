@@ -41,13 +41,13 @@ def find_file_in_archive_namelist(namelist: List[str], episode_number: str = '',
     if ep_int is None:
         return sub_files[0]
 
-    # Build regex patterns for episode matching
+    # Build regex patterns for episode matching (supports start-of-filename e.g. '05.srt', 'S01E05.srt', 'Episode 05.srt')
     ep_patterns = [
-        re.compile(rf'[._\s\-\[x]s?\d{{1,2}}e0*{ep_int}[._\s\-\]]', re.IGNORECASE),
-        re.compile(rf'[._\s\-\[]\d{{1,2}}x0*{ep_int}[._\s\-\]]', re.IGNORECASE),
-        re.compile(rf'[._\s\-\[]e0*{ep_int}[._\s\-\]]', re.IGNORECASE),
-        re.compile(rf'[._\s\-\[]ep0*{ep_int}[._\s\-\]]', re.IGNORECASE),
-        re.compile(rf'[\s\-_]0*{ep_int}[\s\-_\.]', re.IGNORECASE),
+        re.compile(rf'(?:^|[._\s\-\[\(x])s?\d{{1,2}}e0*{ep_int}(?:[._\s\-\]\)]|$)', re.IGNORECASE),
+        re.compile(rf'(?:^|[._\s\-\[\(])\d{{1,2}}x0*{ep_int}(?:[._\s\-\]\)]|$)', re.IGNORECASE),
+        re.compile(rf'(?:^|[._\s\-\[\(])e0*{ep_int}(?:[._\s\-\]\)]|$)', re.IGNORECASE),
+        re.compile(rf'(?:^|[._\s\-\[\(])ep(?:isode)?[._\s\-]*0*{ep_int}(?:[._\s\-\]\)]|$)', re.IGNORECASE),
+        re.compile(rf'(?:^|[\s\-_.])(?<![\dx])0*{ep_int}(?![\dx])(?=[\s\-_.\[\(]|$)', re.IGNORECASE),
         re.compile(rf'\[0*{ep_int}\]', re.IGNORECASE),
         re.compile(rf'#0*{ep_int}\b', re.IGNORECASE),
     ]
@@ -63,8 +63,8 @@ def find_file_in_archive_namelist(namelist: List[str], episode_number: str = '',
         try:
             s_int = int(season_number)
             strict_se_patterns = [
-                re.compile(rf'[._\s\-\[]s0*{s_int}e0*{ep_int}[._\s\-\]]', re.IGNORECASE),
-                re.compile(rf'[._\s\-\[]0*{s_int}x0*{ep_int}[._\s\-\]]', re.IGNORECASE),
+                re.compile(rf'(?:^|[._\s\-\[\(])s0*{s_int}e0*{ep_int}(?:[._\s\-\]\)]|$)', re.IGNORECASE),
+                re.compile(rf'(?:^|[._\s\-\[\(])0*{s_int}x0*{ep_int}(?:[._\s\-\]\)]|$)', re.IGNORECASE),
             ]
             strict_matches = []
             for pat in strict_se_patterns:

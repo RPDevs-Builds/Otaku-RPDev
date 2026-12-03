@@ -693,3 +693,73 @@ def test_subtitle_download_extracts_local_ep_from_part2_zip_rejects_part1_zip(tm
     assert out_p1 is None
 
 
+def test_archive_namelist_matches_bare_and_episode_prefixed_filenames():
+    from resources.lib.subtitles.archive import find_file_in_archive_namelist
+
+    for cand in ('05.srt', 'E05.srt', 'Episode 05.srt', 'Episode.05.eng.srt', 'Ep05_en.ass', 'S01E05.srt'):
+        picked = find_file_in_archive_namelist(['01.srt', '15.srt', cand], episode_number='5', season_number='1')
+        assert picked == cand, f"Expected {cand!r}, got {picked!r}"
+
+    # Must NOT match episode 15 or year 2023 when asking for episode 5
+    assert find_file_in_archive_namelist(['15.srt', 'Episode 15.srt', '2023.srt'], episode_number='5', season_number='1') is None
+
+
+def test_search_all_services_non_blocking_on_hung_provider_and_skips_bsplayer_alt_title():
+    import time as _time
+    from resources.lib.subtitles.services.bsplayer import BSPlayerService
+    from resources.lib.ui import domains
+
+    class _FastSvc:
+        uses_title_query = True
+
+        @classmethod
+        def search(cls, meta, settings):
+            return [SubtitleResult('fast', 'Fast', 'Dead Mount Death Play - S01E17.srt', 'English', 'en', download_url='https://x/1.srt')]
+
+    hung_started = []
+
+    class _HungSvc:
+        uses_title_query = True
+
+        @classmethod
+        def search(cls, meta, settings):
+            hung_started.append(True)
+            _time.sleep(0.4)
+            return []
+
+    meta = VideoMeta(
+        tvshow='Dead Mount Death Play',
+        original_title='Dead Mount Death Play Part 2',
+        season='1',
+        episode='17',
+        imdb_id='tt27489241',
+        languages=['English'],
+        preferred_lang='en',
+    )
+    domains.adaptive_circuit_breaker.reset()
+    # Set search_budget = timeout + 5 -> mock timeout = -4.9s => budget = 0.1s so _HungSvc (0.4s) times out cleanly
+    fake_services = {'fast': _FastSvc, 'hung': _HungSvc}
+    t0 = _time.monotonic()
+    with patch.object(sub_search, 'ALL_SERVICES', fake_services), \
+         patch.object(domains.adaptive_circuit_breaker, 'is_tripped', return_value=False):
+        res = sub_search.search_all_services(
+            meta,
+            {'subtitles.provider.fast': True, 'subtitles.provider.hung': True, 'subtitles.timeout': -4.9},
+        )
+    elapsed = _time.monotonic() - t0
+    assert len(res) == 1
+    assert res[0].service_name == 'fast'
+    # Non-blocking shutdown returns well before the 0.4s hung thread finishes
+    assert elapsed < 0.35
+
+    # BSPlayer is ID-only (uses_title_query=False): alt_meta must NOT issue a duplicate query when imdb_id is set
+    assert BSPlayerService.uses_title_query is False
+    bsp_calls = []
+    with patch('resources.lib.subtitles.services.bsplayer.client.post', side_effect=lambda *a, **k: (bsp_calls.append(1), _resp(200, text='<root/>'))[1]), \
+         patch.object(sub_search, 'ALL_SERVICES', {'bsplayer': BSPlayerService}), \
+         patch.object(domains.adaptive_circuit_breaker, 'is_tripped', return_value=False):
+        sub_search.search_all_services(meta, {'subtitles.provider.bsplayer': True, 'subtitles.timeout': 5})
+    assert len(bsp_calls) == 1
+
+
+
