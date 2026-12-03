@@ -261,6 +261,44 @@ class TestKodiBookmarksSync(unittest.TestCase):
             conn.close()
             self.assertEqual(cnt_after_stop, 0)
 
+    def test_skip_fallback_order_is_aniskip_then_introdb_then_animeskip(self):
+        """Skip stack executes AniSkip -> IntroDB -> Anime-Skip (filling missing outro from Anime-Skip)."""
+        call_order = []
+
+        def fake_aniskip(mal_id, ep, stype):
+            call_order.append(('aniskip', stype))
+            return None
+
+        def fake_introdb(mal_id, ep, stype):
+            call_order.append(('introdb', stype))
+            if stype == 'op':
+                return {'results': [{'interval': {'startTime': 65.0, 'endTime': 155.0}}]}
+            return None
+
+        def fake_animeskip(mal_id, ep, stype, client_id=None):
+            call_order.append(('animeskip', stype))
+            if stype == 'ed':
+                return {'results': [{'interval': {'startTime': 1320.0, 'endTime': 1410.0}}]}
+            return None
+
+        with patch.object(database, 'get_series_override', return_value=None), \
+             patch.object(database, 'get_mappings', return_value={}), \
+             patch.object(database, 'peek', return_value=None), \
+             patch('resources.lib.endpoints.aniskip.get_skip_times', side_effect=fake_aniskip), \
+             patch('resources.lib.endpoints.introdb.get_skip_times', side_effect=fake_introdb), \
+             patch('resources.lib.endpoints.introdb.get_extra_segments', return_value={}), \
+             patch('resources.lib.endpoints.anime_skip.get_skip_times', side_effect=fake_animeskip):
+            res = playback_monitor.fetch_skip_windows_for_bookmarks('54743', 10, budget_s=1.0)
+
+        self.assertEqual((res['intro_start'], res['intro_end']), (65, 155))
+        self.assertEqual((res['outro_start'], res['outro_end']), (1320, 1410))
+        providers_called = [p for p, _ in call_order]
+        self.assertLess(providers_called.index('aniskip'), providers_called.index('introdb'))
+        self.assertLess(providers_called.index('introdb'), providers_called.index('animeskip'))
+        # Anime-Skip is only queried for missing outro ('ed'), not intro ('op') already filled by IntroDB
+        self.assertNotIn(('animeskip', 'op'), call_order)
+        self.assertIn(('animeskip', 'ed'), call_order)
+
 
 if __name__ == '__main__':
     unittest.main()

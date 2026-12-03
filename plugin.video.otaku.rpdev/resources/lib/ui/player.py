@@ -304,10 +304,10 @@ class WatchlistPlayer(player):
                 if self.provider in EMBED_SKIP_PREFIXES:
                     self.process_embed(self.provider)
                 self.process_aniskip()
-                if self.animeskip_enable:
-                    self.process_animeskip()
                 if self.introdb_enable:
                     self.process_introdb()
+                if self.animeskip_enable:
+                    self.process_animeskip()
                 self._skip_processed = True
                 self._publish_scene_markers()
             except Exception as e:
@@ -1862,7 +1862,7 @@ class WatchlistPlayer(player):
                     control.log(f'AniSkip: applied outro {self.skipoutro_start}-{self.skipoutro_end}s (precedence over chapters)', 'info')
 
     def process_animeskip(self):
-        # Anime-Skip secondary fallback when AniSkip returns 404 or empty results
+        # Anime-Skip tertiary fallback when AniSkip and IntroDB return 404 or empty results
         need_intro = (
             self.skipintro_aniskip_enable
             and self.animeskip_enable
@@ -1885,16 +1885,16 @@ class WatchlistPlayer(player):
             intro_res = anime_skip.get_skip_times(self.mal_id, self.episode, 'op', client_id=self.animeskip_apikey)
             if intro_res and intro_res.get('results'):
                 if self._apply_skip_interval('intro', intro_res['results'][0]['interval'], 'animeskip'):
-                    control.log(f'Anime-Skip: applied intro {self.skipintro_start}-{self.skipintro_end}s (fallback from AniSkip)', 'info')
+                    control.log(f'Anime-Skip: applied intro {self.skipintro_start}-{self.skipintro_end}s (fallback from AniSkip/IntroDB)', 'info')
 
         if need_outro:
             outro_res = anime_skip.get_skip_times(self.mal_id, self.episode, 'ed', client_id=self.animeskip_apikey)
             if outro_res and outro_res.get('results'):
                 if self._apply_skip_interval('outro', outro_res['results'][0]['interval'], 'animeskip'):
-                    control.log(f'Anime-Skip: applied outro {self.skipoutro_start}-{self.skipoutro_end}s (fallback from AniSkip)', 'info')
+                    control.log(f'Anime-Skip: applied outro {self.skipoutro_start}-{self.skipoutro_end}s (fallback from AniSkip/IntroDB)', 'info')
 
     def process_introdb(self):
-        # IntroDB tertiary fallback for OP/ED and standalone source for recap/post-credits segments
+        # IntroDB secondary fallback for OP/ED and standalone source for recap/post-credits segments
         if not self.introdb_enable:
             return
         need_intro = (
@@ -1912,13 +1912,13 @@ class WatchlistPlayer(player):
             intro_res = introdb.get_skip_times(self.mal_id, self.episode, 'op')
             if intro_res and intro_res.get('results'):
                 if self._apply_skip_interval('intro', intro_res['results'][0]['interval'], 'introdb'):
-                    control.log(f'IntroDB: applied intro {self.skipintro_start}-{self.skipintro_end}s (fallback from AniSkip/Anime-Skip)', 'info')
+                    control.log(f'IntroDB: applied intro {self.skipintro_start}-{self.skipintro_end}s (fallback from AniSkip)', 'info')
 
         if need_outro:
             outro_res = introdb.get_skip_times(self.mal_id, self.episode, 'ed')
             if outro_res and outro_res.get('results'):
                 if self._apply_skip_interval('outro', outro_res['results'][0]['interval'], 'introdb'):
-                    control.log(f'IntroDB: applied outro {self.skipoutro_start}-{self.skipoutro_end}s (fallback from AniSkip/Anime-Skip)', 'info')
+                    control.log(f'IntroDB: applied outro {self.skipoutro_start}-{self.skipoutro_end}s (fallback from AniSkip)', 'info')
 
         extras = introdb.get_extra_segments(self.mal_id, self.episode)
         if extras.get('recap'):

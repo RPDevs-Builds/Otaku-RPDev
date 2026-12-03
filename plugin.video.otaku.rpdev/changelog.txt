@@ -1,3 +1,8 @@
+Changelog v6.12.6 (2026-12-03):
+- Episode Badge & Skip Stack Order:
+  - Rename Kodi Intro-End bookmark badge thumbnail (bookmark_intro_end.png) to EPISODE (MAIN EPISODE)
+  - Reorder skip-time fallback stack to AniSkip -> IntroDB -> Anime-Skip in both WatchlistPlayer and pre-playback bookmark lookup
+
 Changelog v6.12.5 (2026-12-02):
 - Kodi Native Bookmarks Sync:
   - Add opt-in Sync Intro/Outro to Kodi Bookmarks (smartplay.kodi_bookmarks) writing CBookmark::STANDARD (type=0) markers to MyVideos*.db when streams lack native chapters

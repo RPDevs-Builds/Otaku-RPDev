@@ -896,7 +896,7 @@ def fetch_skip_windows_for_bookmarks(mal_id, episode, provider='', budget_s=1.5,
         if skipoutro_en and emb_out_s != -1 and emb_out_e > emb_out_s:
             _apply_outro(emb_out_s, emb_out_e)
 
-    # 1. Instant 0ms cache-only peek (AniSkip -> Anime-Skip -> IntroDB)
+    # 1. Instant 0ms cache-only peek (AniSkip -> IntroDB -> Anime-Skip)
     if skipintro_en and result['intro_end'] <= result['intro_start']:
         for stype in ('op', 'mixed-op'):
             iv = _extract_first_interval(database.peek(aniskip._fetch_skip_times, 168, mal_id, ep_num, stype, key='aniskip'))
@@ -909,16 +909,6 @@ def fetch_skip_windows_for_bookmarks(mal_id, episode, provider='', budget_s=1.5,
             if iv:
                 _apply_outro(*iv)
                 break
-
-    if animeskip_en and ((skipintro_en and animeskip_intro_en and result['intro_end'] <= result['intro_start']) or (skipoutro_en and animeskip_outro_en and result['outro_end'] <= result['outro_start'])):
-        mapping = database.get_mappings(int(mal_id) if str(mal_id).isdigit() else mal_id, 'mal_id') or {}
-        anilist_id = mapping.get('anilist_id') or (int(mal_id) if str(mal_id).isdigit() else mal_id)
-        cached_as = database.peek(anime_skip._fetch_skip_times, 168, anilist_id, ep_num, animeskip_key, key='animeskip')
-        if isinstance(cached_as, dict):
-            if skipintro_en and animeskip_intro_en and isinstance(cached_as.get('op'), dict):
-                _apply_intro(cached_as['op']['startTime'], cached_as['op']['endTime'])
-            if skipoutro_en and animeskip_outro_en and isinstance(cached_as.get('ed'), dict):
-                _apply_outro(cached_as['ed']['startTime'], cached_as['ed']['endTime'])
 
     if introdb_en:
         mapping = database.get_mappings(int(mal_id) if str(mal_id).isdigit() else mal_id, 'mal_id') or {}
@@ -945,6 +935,16 @@ def fetch_skip_windows_for_bookmarks(mal_id, episode, provider='', budget_s=1.5,
                 if isinstance(post_seg, dict) and post_seg.get('start_sec') is not None and post_seg.get('end_sec') is not None:
                     result['post_credits_start'] = int(post_seg['start_sec'])
                     result['post_credits_end'] = int(post_seg['end_sec'])
+
+    if animeskip_en and ((skipintro_en and animeskip_intro_en and result['intro_end'] <= result['intro_start']) or (skipoutro_en and animeskip_outro_en and result['outro_end'] <= result['outro_start'])):
+        mapping = database.get_mappings(int(mal_id) if str(mal_id).isdigit() else mal_id, 'mal_id') or {}
+        anilist_id = mapping.get('anilist_id') or (int(mal_id) if str(mal_id).isdigit() else mal_id)
+        cached_as = database.peek(anime_skip._fetch_skip_times, 168, anilist_id, ep_num, animeskip_key, key='animeskip')
+        if isinstance(cached_as, dict):
+            if skipintro_en and animeskip_intro_en and isinstance(cached_as.get('op'), dict):
+                _apply_intro(cached_as['op']['startTime'], cached_as['op']['endTime'])
+            if skipoutro_en and animeskip_outro_en and isinstance(cached_as.get('ed'), dict):
+                _apply_outro(cached_as['ed']['startTime'], cached_as['ed']['endTime'])
 
     have_intro = result['intro_end'] > result['intro_start']
     have_outro = result['outro_end'] > result['outro_start']
@@ -980,16 +980,6 @@ def fetch_skip_windows_for_bookmarks(mal_id, episode, provider='', budget_s=1.5,
                         _w_outro(*iv)
                         break
 
-            if animeskip_en:
-                if skipintro_en and animeskip_intro_en and worker_result['intro_end'] <= worker_result['intro_start']:
-                    iv = _extract_first_interval(anime_skip.get_skip_times(mal_id, ep_num, 'op', client_id=animeskip_key))
-                    if iv:
-                        _w_intro(*iv)
-                if skipoutro_en and animeskip_outro_en and worker_result['outro_end'] <= worker_result['outro_start']:
-                    iv = _extract_first_interval(anime_skip.get_skip_times(mal_id, ep_num, 'ed', client_id=animeskip_key))
-                    if iv:
-                        _w_outro(*iv)
-
             if introdb_en:
                 if skipintro_en and introdb_intro_en and worker_result['intro_end'] <= worker_result['intro_start']:
                     iv = _extract_first_interval(introdb.get_skip_times(mal_id, ep_num, 'op'))
@@ -1006,6 +996,16 @@ def fetch_skip_windows_for_bookmarks(mal_id, episode, provider='', budget_s=1.5,
                 if extras.get('post_credits'):
                     worker_result['post_credits_start'] = int(extras['post_credits']['startTime'])
                     worker_result['post_credits_end'] = int(extras['post_credits']['endTime'])
+
+            if animeskip_en:
+                if skipintro_en and animeskip_intro_en and worker_result['intro_end'] <= worker_result['intro_start']:
+                    iv = _extract_first_interval(anime_skip.get_skip_times(mal_id, ep_num, 'op', client_id=animeskip_key))
+                    if iv:
+                        _w_intro(*iv)
+                if skipoutro_en and animeskip_outro_en and worker_result['outro_end'] <= worker_result['outro_start']:
+                    iv = _extract_first_interval(anime_skip.get_skip_times(mal_id, ep_num, 'ed', client_id=animeskip_key))
+                    if iv:
+                        _w_outro(*iv)
         except Exception as e:
             control.log(f"Player: Bounded pre-playback skip lookup failed: {e}", 'debug')
         finally:

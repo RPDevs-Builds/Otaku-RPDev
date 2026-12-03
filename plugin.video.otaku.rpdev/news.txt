@@ -1,7 +1,18 @@
 ========================
+[B]OTAKU RPDEV v6.12.6[/B]
+Episode Badge & Skip Stack Order
+========================
+
+v6.12.6 Highlights:
+  * Rename Kodi Intro-End bookmark badge thumbnail (bookmark_intro_end.png)
+    to EPISODE (MAIN EPISODE)
+  * Reorder skip-time fallback stack to AniSkip -> IntroDB -> Anime-Skip in
+    both WatchlistPlayer and pre-playback bookmark lookup
+
+--------------------------------
 [B]OTAKU RPDEV v6.12.5[/B]
 Kodi Native Bookmarks Sync
-========================
+--------------------------------
 
 v6.12.5 Highlights:
   * Add opt-in Sync Intro/Outro to Kodi Bookmarks (smartplay.kodi_bookmarks)
