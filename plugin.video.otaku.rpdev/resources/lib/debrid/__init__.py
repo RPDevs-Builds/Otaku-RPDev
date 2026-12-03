@@ -106,6 +106,24 @@ class Debrid:
             control.log(f'Failed to get IMDB ID for cache check: {e}', 'warning')
         return imdb_id, season
 
+    @staticmethod
+    def _resolve_cache_episode(mal_id, episode, media_type):
+        """Map split-cour local episode (e.g. '03') to TVDB/IMDb global episode ('15') for RD/AD cache checks."""
+        if media_type == 'movie' or episode is None:
+            return episode
+        ep_s = str(episode).strip()
+        if not ep_s.isdigit():
+            return episode
+        ep_int = int(ep_s)
+        off = 0
+        if mal_id:
+            try:
+                from resources.lib.ui import database
+                off = int(database.get_episode_offset_from_mappings(mal_id, ep_int) or 0)
+            except Exception:
+                off = 0
+        return str(ep_int + off) if off > 0 else str(ep_int)
+
     def lazy_probe_cached_torrents(self, provider_key, torrent_list, max_candidates=3, max_total_s=6.0):
         """
         Opt-in Lazy Top-N instant availability probe (debrid.lazy_cache_probe) when a bulk
@@ -207,8 +225,9 @@ class Debrid:
             try:
                 if ready_hashes:
                     imdb_id, season = self._get_imdb_and_season(mal_id, episode, media_type)
+                    cache_ep = self._resolve_cache_episode(mal_id, episode, media_type)
                     if imdb_id:
-                        external_cached = {h.lower() for h in debrid_cache.check_ad_cache(imdb_id, season, episode) if h}
+                        external_cached = {h.lower() for h in debrid_cache.check_ad_cache(imdb_id, season, cache_ep) if h}
                         if external_cached:
                             hashes_to_cache = [(h, 'True') for h in external_cached]
                             debrid_cache.set_cached_hashes(hashes_to_cache, 'ad')
@@ -262,8 +281,9 @@ class Debrid:
             try:
                 if ready_hashes:
                     imdb_id, season = self._get_imdb_and_season(mal_id, episode, media_type)
+                    cache_ep = self._resolve_cache_episode(mal_id, episode, media_type)
                     if imdb_id:
-                        external_cached = {h.lower() for h in debrid_cache.check_rd_cache(ready_hashes, imdb_id, season, episode) if h}
+                        external_cached = {h.lower() for h in debrid_cache.check_rd_cache(ready_hashes, imdb_id, season, cache_ep) if h}
                         if external_cached:
                             hashes_to_cache = [(h, 'True') for h in external_cached]
                             debrid_cache.set_cached_hashes(hashes_to_cache, 'rd')

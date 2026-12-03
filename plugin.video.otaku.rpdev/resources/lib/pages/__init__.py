@@ -576,6 +576,7 @@ class Sources(GetSources):
     def sortSources(torrent_list, hoster_list, embed_list, cloud_files, local_files, media_type, duration, mal_id=None, show_title=None, aliases=None, season=None, part=None):
         all_list = torrent_list + hoster_list + embed_list + cloud_files + local_files
         sortedList = [x for x in all_list if control.getInt('general.minResolution') <= x['quality'] <= control.getInt('general.maxResolution')]
+        after_res_torrents = sum(1 for x in sortedList if 'torrent' in str(x.get('type', '')))
 
         combined = torrent_list + hoster_list
 
@@ -695,6 +696,7 @@ class Sources(GetSources):
                 ]
 
         sortedList = [x for x in sortedList if x in combined or x in embed_list or x in cloud_files or x in local_files]
+        after_size_torrents = sum(1 for x in sortedList if 'torrent' in str(x.get('type', '')))
 
         # Apply general.filters (comprehensive filtering like Seren)
         filter_list = control.getStringList("general.filters")
@@ -864,10 +866,17 @@ class Sources(GetSources):
         if has_high_relevance:
             sortedList = [x for x in sortedList if x.get('relevance') is None or x.get('relevance') > 40]
         after_rel_torrents = sum(1 for x in sortedList if 'torrent' in str(x.get('type', '')))
+        top_torrent_titles = [
+            str(x.get('release_title') or x.get('name') or '')[:80]
+            for x in sortedList
+            if 'torrent' in str(x.get('type', ''))
+        ][:3]
         control.log(
-            f"sortSources: torrents raw={len(torrent_list)} -> audio_filter={after_audio_torrents} "
-            f"(before_audio={before_audio_torrents}, lang_pref={source}) -> relevance_gate={after_rel_torrents}; "
-            f"total_final={len(sortedList)}",
+            f"sortSources: torrents raw={len(torrent_list)} "
+            f"(res={after_res_torrents}, size={after_size_torrents}, tags={before_audio_torrents}) "
+            f"-> audio_filter={after_audio_torrents} (before_audio={before_audio_torrents}, lang_pref={source}) "
+            f"-> relevance_gate={after_rel_torrents}; total_final={len(sortedList)}"
+            + (f"; top={top_torrent_titles}" if top_torrent_titles else ""),
             'info',
         )
 

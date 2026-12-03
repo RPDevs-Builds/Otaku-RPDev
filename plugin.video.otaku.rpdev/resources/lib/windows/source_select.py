@@ -133,6 +133,9 @@ class SourceSelect(BaseWindow):
 
             if source_utils.is_season_pack(source) and 'BATCH' not in info_list:
                 info_list.append('BATCH')
+
+            release_title = source.get('release_title', '')
+            display_title = self._format_split_cour_pack_display(source, release_title, info_list)
             info_str = ' '.join(info_list)
 
             raw_qual = str(source.get('quality', '')).strip().lower()
@@ -175,9 +178,8 @@ class SourceSelect(BaseWindow):
                 colored_hdr = hdr_badge
                 colored_seeders = seeders_str
 
-            release_title = source.get('release_title', '')
             release_group = source_utils.extract_release_group(release_title or source.get('filename') or '')
-            menu_item = xbmcgui.ListItem(release_title, offscreen=True)
+            menu_item = xbmcgui.ListItem(display_title, offscreen=True)
             properties = {
                 'type': source_type,
                 'debrid_provider': debrid_name,
@@ -204,6 +206,26 @@ class SourceSelect(BaseWindow):
             }
             menu_item.setProperties(properties)
             self.display_list.addItem(menu_item)
+
+    @staticmethod
+    def _format_split_cour_pack_display(source, release_title, info_list):
+        """Label full-season packs spanning Part 1 & Part 2 with '[Part 1 / Part 2]' without mutating source."""
+        if not release_title or not source_utils.is_season_pack(source):
+            return release_title
+        abs_raw = str(source.get('absolute_episode') or '').strip()
+        ep_raw = str(source.get('episode_re') or '').strip()
+        if not (abs_raw.isdigit() and ep_raw.isdigit() and int(abs_raw) != int(ep_raw)):
+            return release_title
+        if source_utils._RE_FILTER_PART.search(release_title):
+            return release_title
+        ep_range = source_utils.extract_episode_range(release_title)
+        if ep_range is not None and not (ep_range[0] <= 1 and ep_range[1] >= int(abs_raw)):
+            return release_title
+        if 'PART 1/2' not in info_list:
+            info_list.append('PART 1/2')
+        if 'part 1 / part 2' in release_title.lower():
+            return release_title
+        return f"{release_title} [Part 1 / Part 2]"
 
     def _get_mal_id(self):
         raw_args = getattr(self, 'actionArgs', None)

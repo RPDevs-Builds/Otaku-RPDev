@@ -461,3 +461,73 @@ def test_jimaku_prefers_local_episode_for_split_cour_id_match():
     assert len(res) == 1
     file_call = next(c for c in calls if '/entries/555/files' in c[0])
     assert file_call[1].get('episode') == '2'
+
+
+def test_debrid_rd_and_ad_cache_check_apply_split_cour_episode_offset():
+    from resources.lib.debrid import Debrid, debrid_cache
+
+    assert Debrid._resolve_cache_episode(54743, '03', 'episode') in ('3', '15')
+    with patch.object(database, 'get_episode_offset_from_mappings', return_value=12):
+        assert Debrid._resolve_cache_episode(54743, '03', 'episode') == '15'
+        assert Debrid._resolve_cache_episode(54743, '1', 'movie') == '1'
+
+    seen_rd = []
+    seen_ad = []
+    deb = Debrid()
+    torrents = [{'hash': 'a' * 40, 'name': '[SubsPlease] Dead Mount Death Play - 15 (1080p)'}]
+    with patch.object(database, 'get_episode_offset_from_mappings', return_value=12), \
+         patch.object(deb, '_get_imdb_and_season', return_value=('tt27489241', 1)), \
+         patch.object(debrid_cache, 'acquire_in_flight', return_value=(['a' * 40], [])), \
+         patch.object(debrid_cache, 'release_in_flight'), \
+         patch.object(debrid_cache, 'set_cached_hashes'), \
+         patch.object(debrid_cache, 'check_rd_cache', side_effect=lambda h, imdb, s, ep: (seen_rd.append((imdb, s, ep)), ['a' * 40])[1]), \
+         patch.object(debrid_cache, 'check_ad_cache', side_effect=lambda imdb, s, ep: (seen_ad.append((imdb, s, ep)), ['a' * 40])[1]):
+        deb.real_debrid_worker([dict(t) for t in torrents], mal_id=54743, episode='03', media_type='episode', rescrape=True)
+        deb.all_debrid_worker([dict(t) for t in torrents], mal_id=54743, episode='03', media_type='episode', rescrape=True)
+
+    assert seen_rd == [('tt27489241', 1, '15')]
+    assert seen_ad == [('tt27489241', 1, '15')]
+    assert debrid_cache._normalize_cache_ep('03') == '3'
+    assert debrid_cache._normalize_cache_ep('15') == '15'
+
+
+def test_source_select_labels_full_season_split_cour_packs_part1_part2():
+    from resources.lib.windows.source_select import SourceSelect
+
+    # 1. Full S01 pack spanning Part 1 & Part 2 -> labeled [Part 1 / Part 2] + PART 1/2 badge
+    info_s01 = ['AV1', 'DUAL-AUDIO', 'BATCH']
+    full_pack = {
+        'release_title': '[Sokudo] Dead Mount Death Play S01 [1080p AV1][dual audio]',
+        'package': True,
+        'episode_re': '03',
+        'absolute_episode': '15',
+    }
+    disp = SourceSelect._format_split_cour_pack_display(full_pack, full_pack['release_title'], info_s01)
+    assert disp.endswith('[Part 1 / Part 2]')
+    assert 'PART 1/2' in info_s01
+    # Original release_title dict value must stay untouched
+    assert '[Part 1 / Part 2]' not in full_pack['release_title']
+
+    # 2. Explicit Part 02 pack -> NOT relabeled as Part 1 / Part 2
+    info_p2 = ['HEVC', 'DUAL-AUDIO', 'BATCH']
+    p2_pack = {
+        'release_title': '[EMBER] Dead Mount Death Play (2023) (Season 1 | Part 02) (Batch)',
+        'package': True,
+        'episode_re': '03',
+        'absolute_episode': '15',
+    }
+    disp_p2 = SourceSelect._format_split_cour_pack_display(p2_pack, p2_pack['release_title'], info_p2)
+    assert disp_p2 == p2_pack['release_title']
+    assert 'PART 1/2' not in info_p2
+
+    # 3. Single-episode S01E15 -> NOT relabeled
+    info_ep = ['DUB']
+    single_ep = {
+        'release_title': '[Yameii] Dead Mount Death Play - S01E15 [English Dub]',
+        'episode_re': '03',
+        'absolute_episode': '15',
+    }
+    disp_ep = SourceSelect._format_split_cour_pack_display(single_ep, single_ep['release_title'], info_ep)
+    assert disp_ep == single_ep['release_title']
+    assert 'PART 1/2' not in info_ep
+

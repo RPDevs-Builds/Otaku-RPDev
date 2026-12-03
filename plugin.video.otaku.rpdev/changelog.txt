@@ -1,3 +1,9 @@
+Changelog v6.12.2 (2026-12-02):
+- RD/AD Split-Cour Cache & Labels:
+  - Apply mappings.db split-cour episode offset and clean integer normalization in Real-Debrid and AllDebrid external cache checks (debrid/__init__.py, debrid_cache.py) so Part 2 single-episode torrents check S01E15 instead of Part 1 S01E03
+  - Label full-season split-cour packs covering both cours with '[Part 1 / Part 2]' and a PART 1/2 badge in Source Select without mutating underlying release titles
+  - Add per-stage filter breakdown logging (res/size/tags/top) in sortSources for instant diagnostics on filtered torrent pools
+
 Changelog v6.12.1 (2026-12-02):
 - Split-Cour Torrents & Subtitles:
   - Pass split-cour hints (absolute_episode) across all 6 torrent scrapers (torrentio, nyaa, animetosho, nekobt, bitsearch, piratebay) and add base-title split-cour queries for Part 2 / Cour 2 releases

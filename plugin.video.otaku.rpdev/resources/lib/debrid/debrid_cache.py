@@ -180,11 +180,17 @@ def check_ad_cache(imdb_id, season, episode):
     return list(set(cached_hashes))
 
 
+def _normalize_cache_ep(episode):
+    ep_s = str(episode or '').strip()
+    return str(int(ep_s)) if ep_s.isdigit() else ep_s
+
+
 def _tio_check_cache(imdb_id, season, episode, collector):
     """Check Torrentio for Real-Debrid cached torrents."""
     if not imdb_id:
         return
-    syn_key = f"tio:{imdb_id}:{season}:{episode}"
+    ep_norm = _normalize_cache_ep(episode)
+    syn_key = f"tio:{imdb_id}:{season}:{ep_norm}"
     ready, waiting_events = acquire_in_flight([syn_key], 'rd')
     if waiting_events:
         for ev in waiting_events:
@@ -196,7 +202,7 @@ def _tio_check_cache(imdb_id, season, episode, collector):
             return
     try:
         if str(season).isdigit() and int(season) > 0:
-            url_path = f'series/{imdb_id}:{season}:{episode}.json'
+            url_path = f'series/{imdb_id}:{season}:{ep_norm}.json'
         else:
             url_path = f'movie/{imdb_id}.json'
         params = 'realdebrid=T2iZoymNCCD1T5c2sX5u8tIZVcgcFWlCsCJ72rCmrU2mDdmvgieM'
@@ -226,7 +232,8 @@ def _aio_check_cache(imdb_id, season, episode, collector):
     """Check AIOStreams for AllDebrid cached torrents."""
     if not imdb_id:
         return
-    syn_key = f"aio:ad:{imdb_id}:{season}:{episode}"
+    ep_norm = _normalize_cache_ep(episode)
+    syn_key = f"aio:ad:{imdb_id}:{season}:{ep_norm}"
     ready, waiting_events = acquire_in_flight([syn_key], 'ad')
     if waiting_events:
         for ev in waiting_events:
@@ -238,7 +245,7 @@ def _aio_check_cache(imdb_id, season, episode, collector):
             return
     try:
         if str(season).isdigit() and int(season) > 0:
-            params = {'type': 'series', 'id': f'{imdb_id}:{season}:{episode}'}
+            params = {'type': 'series', 'id': f'{imdb_id}:{season}:{ep_norm}'}
         else:
             params = {'type': 'movie', 'id': str(imdb_id)}
 
