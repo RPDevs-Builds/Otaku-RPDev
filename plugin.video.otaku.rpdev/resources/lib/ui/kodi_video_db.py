@@ -17,6 +17,299 @@ from resources.lib.ui import control
 
 KODI_VIDEO_DB_RE = re.compile(r'^MyVideos(\d+)\.db$', re.IGNORECASE)
 
+BOOKMARK_TYPE_STANDARD = 0
+
+BOOKMARK_BADGE_FILES = {
+    'intro_start': 'bookmark_intro_start.png',
+    'intro_end': 'bookmark_intro_end.png',
+    'outro_start': 'bookmark_outro_start.png',
+    'outro_end': 'bookmark_outro_end.png',
+    'recap_start': 'bookmark_recap.png',
+    'recap_end': 'bookmark_recap.png',
+    'post_credits': 'bookmark_post_credits.png',
+}
+
+OTAKU_BOOKMARK_THUMB_PATTERNS = (
+    '%/resources/images/bookmarks/bookmark_%.png',
+    '%\\resources\\images\\bookmarks\\bookmark_%.png',
+)
+
+
+def get_bookmark_badge_path(kind):
+    """Return absolute path to the bundled 16:9 PNG badge for a bookmark kind."""
+    fname = BOOKMARK_BADGE_FILES.get(str(kind or '').strip().lower())
+    if not fname:
+        return ''
+    return os.path.join(control.IMAGES_PATH, 'bookmarks', fname)
+
+
+def split_kodi_video_path(file_url):
+    """Split a media URL/path into (strPath, strFilename) matching Kodi's CVideoDatabase::SplitPath.
+
+    Mirrors xbmc/video/VideoDatabase.cpp SplitPath() + URIUtils::Split() + URIUtils::AddSlashAtEnd():
+    - plugin:// URLs store base path (without ?query, trailing '/') in strPath and full URL in strFilename.
+    - HTTP(S)/VFS URLs split at the last '/' or '\\', strip trailing '?...'/'|...' from strFilename,
+      ensure a trailing '/' before '|protocol_options', and preserve '|protocol_options' on strPath.
+    """
+    raw = str(file_url or '').strip()
+    if not raw:
+        return '', ''
+
+    low = raw.lower()
+    if low.startswith('plugin://'):
+        base_no_opts = raw.split('?', 1)[0]
+        if '?' in raw:
+            str_path = base_no_opts
+        else:
+            sep_idx = base_no_opts.rfind('/')
+            str_path = base_no_opts[:sep_idx + 1] if sep_idx >= 0 else base_no_opts
+        if str_path and not str_path.endswith('/'):
+            str_path += '/'
+        return str_path, raw
+
+    is_url = '://' in raw
+    proto_opts = ''
+    if is_url and '|' in raw:
+        url_body, proto_opts = raw.split('|', 1)
+    else:
+        url_body = raw
+
+    sep_idx = -1
+    for i in range(len(raw) - 1, -1, -1):
+        ch = raw[i]
+        if ch in ('/', '\\') or (ch == ':' and i == 1):
+            sep_idx = i
+            break
+
+    if sep_idx >= 0:
+        str_path = raw[:sep_idx + 1]
+        str_filename = raw[sep_idx + 1:]
+    else:
+        str_path = ''
+        str_filename = raw
+
+    if is_url:
+        # Match URIUtils::Split stripping from last '?' or '|' on filename
+        last_q = str_filename.rfind('?')
+        last_p = str_filename.rfind('|')
+        cut = max(last_q, last_p)
+        if cut >= 0:
+            str_filename = str_filename[:cut]
+
+        # Ensure strPath comes from url_body cleanly when protocol options contain '/'
+        if proto_opts:
+            body_sep = max(url_body.rfind('/'), url_body.rfind('\\'))
+            if body_sep >= 0:
+                str_path = url_body[:body_sep + 1]
+                if not str_filename:
+                    fn = url_body[body_sep + 1:]
+                    q_pos = fn.rfind('?')
+                    str_filename = fn[:q_pos] if q_pos >= 0 else fn
+            if str_path and not str_path.endswith('/'):
+                str_path += '/'
+            str_path = f"{str_path}|{proto_opts}"
+        elif str_path and not str_path.endswith('/'):
+            str_path += '/'
+    elif str_path and not (str_path.endswith('/') or str_path.endswith('\\')):
+        str_path += '\\' if '\\' in str_path else '/'
+
+    return str_path, str_filename
+
+
+def _has_required_bookmark_tables(cur):
+    rows = cur.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('path', 'files', 'bookmark')"
+    ).fetchall()
+    return len({r[0] for r in rows}) == 3
+
+
+def sync_kodi_bookmarks(
+    stream_url,
+    entries,
+    total_time=0.0,
+    db_path=None,
+    find_db_fn=None,
+    timeout=1.5,
+):
+    """Write Otaku Intro/Outro/Recap/Post-Credits entries as CBookmark::STANDARD (type=0) rows
+    in Kodi's active MyVideos<NNN>.db.
+
+    Strictly isolated from type=1 (RESUME), type=2 (EPISODE), and user-created manual type=0 rows.
+    Uses a short BEGIN IMMEDIATE transaction and fails gracefully as a no-op if the database is
+    absent (e.g. MariaDB/MySQL), read-only, or locked.
+    """
+    if not stream_url or not entries:
+        return []
+
+    str_path, str_filename = split_kodi_video_path(stream_url)
+    if not str_path or not str_filename:
+        return []
+
+    finder = find_db_fn or find_kodi_video_db
+    target_db = db_path or finder()
+    if not target_db or not os.path.isfile(target_db):
+        return []
+
+    total_sec = max(0.0, float(total_time or 0.0))
+    inserted_ids = []
+    conn = None
+    in_tx = False
+    try:
+        conn = sqlite3.connect(os.path.abspath(target_db), timeout=float(timeout), isolation_level=None)
+        cur = conn.cursor()
+        if not _has_required_bookmark_tables(cur):
+            return []
+
+        cur.execute("BEGIN IMMEDIATE")
+        in_tx = True
+
+        row = cur.execute("SELECT idPath FROM path WHERE strPath = ?", (str_path,)).fetchone()
+        if row is not None:
+            id_path = int(row[0])
+        else:
+            cur.execute("INSERT INTO path (strPath) VALUES (?)", (str_path,))
+            id_path = int(cur.lastrowid)
+
+        row = cur.execute(
+            "SELECT idFile FROM files WHERE idPath = ? AND strFilename = ?",
+            (id_path, str_filename),
+        ).fetchone()
+        if row is not None:
+            id_file = int(row[0])
+        else:
+            cur.execute(
+                "INSERT INTO files (idPath, strFilename) VALUES (?, ?)",
+                (id_path, str_filename),
+            )
+            id_file = int(cur.lastrowid)
+
+        # Idempotent replace: remove only prior Otaku-owned type=0 rows for this idFile
+        cur.execute(
+            "DELETE FROM bookmark WHERE idFile = ? AND type = ? AND (thumbNailImage LIKE ? OR thumbNailImage LIKE ?)",
+            (id_file, BOOKMARK_TYPE_STANDARD, OTAKU_BOOKMARK_THUMB_PATTERNS[0], OTAKU_BOOKMARK_THUMB_PATTERNS[1]),
+        )
+
+        # Preserve any user-created manual type=0 bookmarks already on this file
+        existing_user_times = [
+            float(r[0])
+            for r in cur.execute(
+                "SELECT timeInSeconds FROM bookmark WHERE idFile = ? AND type = ?",
+                (id_file, BOOKMARK_TYPE_STANDARD),
+            ).fetchall()
+            if r and r[0] is not None
+        ]
+
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            try:
+                t_sec = round(float(entry.get('time', 0.0) or 0.0), 2)
+            except (TypeError, ValueError):
+                continue
+            if t_sec <= 0.0:
+                continue
+            if any(abs(ut - t_sec) <= 0.5 for ut in existing_user_times):
+                continue
+            thumb = str(entry.get('thumb') or get_bookmark_badge_path(entry.get('kind', '')) or '')
+            eff_total = total_sec if total_sec > t_sec else max(total_sec, round(t_sec + 60.0, 2))
+            cur.execute(
+                "INSERT INTO bookmark (idFile, timeInSeconds, totalTimeInSeconds, thumbNailImage, player, playerState, type) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (id_file, t_sec, eff_total, thumb, 'VideoPlayer', '', BOOKMARK_TYPE_STANDARD),
+            )
+            if cur.lastrowid is not None:
+                inserted_ids.append(int(cur.lastrowid))
+
+        cur.execute("COMMIT")
+        in_tx = False
+        return inserted_ids
+    except Exception as e:
+        if conn is not None and in_tx:
+            try:
+                conn.execute("ROLLBACK")
+            except Exception:
+                pass
+        control.log(f"Player: MyVideos bookmark sync skipped/failed: {e}", 'debug')
+        return []
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+def cleanup_kodi_bookmarks(
+    bookmark_ids=None,
+    sweep_orphans=True,
+    db_path=None,
+    find_db_fn=None,
+    timeout=1.5,
+):
+    """Remove only Otaku-created CBookmark::STANDARD (type=0) rows from MyVideos<NNN>.db.
+
+    Never touches type=1 (RESUME), type=2 (EPISODE), user-created type=0 rows, or files/path rows.
+    """
+    clean_ids = []
+    for raw_id in (bookmark_ids or ()):
+        try:
+            clean_ids.append(int(raw_id))
+        except (TypeError, ValueError):
+            continue
+
+    if not clean_ids and not sweep_orphans:
+        return 0
+
+    finder = find_db_fn or find_kodi_video_db
+    target_db = db_path or finder()
+    if not target_db or not os.path.isfile(target_db):
+        return 0
+
+    deleted = 0
+    conn = None
+    in_tx = False
+    try:
+        conn = sqlite3.connect(os.path.abspath(target_db), timeout=float(timeout), isolation_level=None)
+        cur = conn.cursor()
+        if not _has_required_bookmark_tables(cur):
+            return 0
+
+        cur.execute("BEGIN IMMEDIATE")
+        in_tx = True
+
+        if clean_ids:
+            placeholders = ','.join('?' for _ in clean_ids)
+            cur.execute(
+                f"DELETE FROM bookmark WHERE type = ? AND idBookmark IN ({placeholders})",
+                [BOOKMARK_TYPE_STANDARD] + clean_ids,
+            )
+            deleted += max(0, int(cur.rowcount or 0))
+
+        if sweep_orphans:
+            cur.execute(
+                "DELETE FROM bookmark WHERE type = ? AND (thumbNailImage LIKE ? OR thumbNailImage LIKE ?)",
+                (BOOKMARK_TYPE_STANDARD, OTAKU_BOOKMARK_THUMB_PATTERNS[0], OTAKU_BOOKMARK_THUMB_PATTERNS[1]),
+            )
+            deleted += max(0, int(cur.rowcount or 0))
+
+        cur.execute("COMMIT")
+        in_tx = False
+        return deleted
+    except Exception as e:
+        if conn is not None and in_tx:
+            try:
+                conn.execute("ROLLBACK")
+            except Exception:
+                pass
+        control.log(f"Player: MyVideos bookmark cleanup skipped/failed: {e}", 'debug')
+        return 0
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
 
 def find_kodi_video_db(db_dir=None, get_db_name_fn=None):
     """Return absolute path to the active Kodi MyVideos<NNN>.db, or None.

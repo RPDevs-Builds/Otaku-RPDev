@@ -60,11 +60,101 @@ find_prev_scene_marker = playback_monitor.find_prev_scene_marker
 format_scene_marker_label = playback_monitor.format_scene_marker_label
 fetch_live_scene_markers = playback_monitor.fetch_live_scene_markers
 handle_scene_marker_action = playback_monitor.handle_scene_marker_action
+build_kodi_bookmark_entries = playback_monitor.build_kodi_bookmark_entries
+fetch_skip_windows_for_bookmarks = playback_monitor.fetch_skip_windows_for_bookmarks
 
 resolve_trakt_season_episode = scrobble_dispatcher.resolve_trakt_season_episode
 build_trakt_ids = scrobble_dispatcher.build_trakt_ids
 publish_trakt_ids = scrobble_dispatcher.publish_trakt_ids
 clear_trakt_ids = scrobble_dispatcher.clear_trakt_ids
+
+
+_KODI_BOOKMARKS_STATE_PROP = 'otaku.kodi_bookmarks_state'
+
+
+def _kodi_bookmarks_signature(stream_url, entries, total_time=0.0):
+    compact = [(str(e.get('kind') or ''), round(float(e.get('time', 0.0) or 0.0), 2)) for e in (entries or ())]
+    return json.dumps([str(stream_url or ''), int(round(float(total_time or 0.0))), compact], separators=(',', ':'))
+
+
+def prepare_preplayback_kodi_bookmarks(
+    stream_url,
+    mal_id,
+    episode,
+    media_type='episode',
+    provider='',
+    chapters=None,
+    total_time=0.0,
+    budget_s=1.5,
+):
+    """Best-effort pre-playback sync of Intro/Outro/Recap/Post-Credits into MyVideos*.db (type=0).
+
+    Runs before setResolvedUrl() when smartplay.kodi_bookmarks is enabled and no container
+    chapters exist, so Kodi's VideoPlayer::OpenVideoStream loads bookmarks on frame 1
+    (enabling seekbar ticks, Up/Down stepping, and VideoOSDBookmarks.xml immediately).
+    """
+    if not control.getBool('smartplay.kodi_bookmarks', default=False):
+        return []
+    if str(media_type or '').lower() == 'movie' or not stream_url or chapters:
+        return []
+
+    try:
+        kodi_video_db.cleanup_kodi_bookmarks(sweep_orphans=True, find_db_fn=_find_latest_kodi_video_db)
+        windows = fetch_skip_windows_for_bookmarks(
+            mal_id,
+            episode,
+            provider=provider,
+            budget_s=budget_s,
+        )
+        entries = build_kodi_bookmark_entries(
+            intro_start=windows.get('intro_start', 0),
+            intro_end=windows.get('intro_end', 0),
+            outro_start=windows.get('outro_start', 0),
+            outro_end=windows.get('outro_end', 0),
+            recap_start=windows.get('recap_start', 0),
+            recap_end=windows.get('recap_end', 0),
+            post_credits_start=windows.get('post_credits_start', 0),
+            post_credits_end=windows.get('post_credits_end', 0),
+            total_time=total_time,
+        )
+        if not entries:
+            control.playerWindow.clearProperty(_KODI_BOOKMARKS_STATE_PROP)
+            return []
+        ids = kodi_video_db.sync_kodi_bookmarks(
+            stream_url,
+            entries,
+            total_time=total_time,
+            find_db_fn=_find_latest_kodi_video_db,
+        )
+        if ids:
+            sig = _kodi_bookmarks_signature(stream_url, entries, total_time=total_time)
+            control.playerWindow.setProperty(
+                _KODI_BOOKMARKS_STATE_PROP,
+                json.dumps({'url': str(stream_url), 'ids': ids, 'sig': sig}, separators=(',', ':')),
+            )
+            control.log(
+                f"Player: Synced {len(ids)} Kodi video bookmark(s) (type=0) pre-playback for MAL #{mal_id} ep {episode}",
+                'info',
+            )
+        return ids
+    except Exception as e:
+        control.log(f"Player: Pre-playback Kodi bookmark sync failed: {e}", 'debug')
+        return []
+
+
+def cleanup_preplayback_kodi_bookmarks():
+    """Remove any tracked pre-playback Otaku type=0 bookmarks (e.g., on playback startup abort)."""
+    raw = control.playerWindow.getProperty(_KODI_BOOKMARKS_STATE_PROP)
+    control.playerWindow.clearProperty(_KODI_BOOKMARKS_STATE_PROP)
+    state = control.loads_json(raw, default={}) if raw else {}
+    ids = state.get('ids') if isinstance(state, dict) else None
+    if not ids and not control.getBool('smartplay.kodi_bookmarks', default=False):
+        return 0
+    return kodi_video_db.cleanup_kodi_bookmarks(
+        bookmark_ids=ids,
+        sweep_orphans=True,
+        find_db_fn=_find_latest_kodi_video_db,
+    )
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -135,6 +225,9 @@ class WatchlistPlayer(player):
         self._sub_delay_persisted = False
         self._initial_kodi_sub_delay_ms = 0
         self._playing_file = ''
+        self._kodi_bookmark_ids = []
+        self._kodi_bookmarks_url = ''
+        self._kodi_bookmarks_sig = ''
         self.episodes = []
         self.type = ''
         self.provider = ''
@@ -152,6 +245,13 @@ class WatchlistPlayer(player):
         self.provider = provider
         self.context = context
         self.ffprobe_chapters = list(ffprobe_chapters) if ffprobe_chapters else []
+        raw_bm_state = control.playerWindow.getProperty(_KODI_BOOKMARKS_STATE_PROP)
+        if raw_bm_state:
+            bm_state = control.loads_json(raw_bm_state, default={})
+            if isinstance(bm_state, dict):
+                self._kodi_bookmark_ids = list(bm_state.get('ids') or [])
+                self._kodi_bookmarks_url = str(bm_state.get('url') or '')
+                self._kodi_bookmarks_sig = str(bm_state.get('sig') or '')
         if self.ffprobe_chapters:
             control.log(
                 'ffprobe chapters (%d): %s' % (len(self.ffprobe_chapters), [c.get('title') for c in self.ffprobe_chapters]),
@@ -386,6 +486,7 @@ class WatchlistPlayer(player):
         """Build unified chapter + API scene markers and publish compact JSON to playerWindow (<8 KB)."""
         if not control.getBool('smartplay.scene_markers', default=True):
             self._clear_scene_markers()
+            self._sync_kodi_bookmarks_from_state()
             return []
         markers = build_scene_markers(
             self.ffprobe_chapters,
@@ -404,6 +505,7 @@ class WatchlistPlayer(player):
         self.scene_markers = markers
         if not markers:
             self._clear_scene_markers()
+            self._sync_kodi_bookmarks_from_state()
             return []
         trimmed = list(markers)
         while trimmed:
@@ -412,7 +514,101 @@ class WatchlistPlayer(player):
                 control.playerWindow.setProperty('otaku.scene_markers', payload)
                 break
             trimmed.pop()
+        self._sync_kodi_bookmarks_from_state()
         return markers
+
+    def _resolve_kodi_bookmark_target_url(self):
+        """Return the active Kodi GetDynPath() stream URL for MyVideos*.db bookmark syncing."""
+        for candidate in (getattr(self, '_playing_file', ''), getattr(self, '_kodi_bookmarks_url', '')):
+            val = str(candidate or '').strip()
+            if val:
+                return val
+        try:
+            playing = str(self.getPlayingFile() or '').strip()
+            if playing:
+                self._playing_file = playing
+                return playing
+        except Exception:
+            pass
+        return ''
+
+    def _sync_kodi_bookmarks_from_state(self):
+        """Async fallback & native-chapter reconciliation for opt-in Kodi type=0 bookmarks."""
+        if not control.getBool('smartplay.kodi_bookmarks', default=False):
+            return []
+        if getattr(self, 'media_type', None) == 'movie':
+            return []
+
+        # Native container/demuxer chapters take precedence — remove synthetic bookmarks to avoid duplicates
+        if getattr(self, 'ffprobe_chapters', None):
+            if self._kodi_bookmark_ids or control.playerWindow.getProperty(_KODI_BOOKMARKS_STATE_PROP):
+                self._cleanup_kodi_bookmarks()
+            return []
+
+        target_url = self._resolve_kodi_bookmark_target_url()
+        if not target_url:
+            return []
+
+        total_s = float(getattr(self, 'total_time', 0) or 0)
+        entries = build_kodi_bookmark_entries(
+            intro_start=self.skipintro_start if self.skipintro_aniskip else 0,
+            intro_end=self.skipintro_end if self.skipintro_aniskip else 0,
+            outro_start=self.skipoutro_start if self.skipoutro_aniskip else 0,
+            outro_end=self.skipoutro_end if self.skipoutro_aniskip else 0,
+            recap_start=getattr(self, 'recap_start', 0) or 0,
+            recap_end=getattr(self, 'recap_end', 0) or 0,
+            post_credits_start=getattr(self, 'post_credits_start', 0) or 0,
+            post_credits_end=getattr(self, 'post_credits_end', 0) or 0,
+            total_time=total_s,
+        )
+        if not entries:
+            return []
+
+        sig = _kodi_bookmarks_signature(target_url, entries, total_time=total_s)
+        if sig == getattr(self, '_kodi_bookmarks_sig', '') and self._kodi_bookmark_ids:
+            return list(self._kodi_bookmark_ids)
+
+        ids = kodi_video_db.sync_kodi_bookmarks(
+            target_url,
+            entries,
+            total_time=total_s,
+            find_db_fn=_find_latest_kodi_video_db,
+        )
+        if ids:
+            self._kodi_bookmark_ids = ids
+            self._kodi_bookmarks_url = target_url
+            self._kodi_bookmarks_sig = sig
+            control.playerWindow.setProperty(
+                _KODI_BOOKMARKS_STATE_PROP,
+                json.dumps({'url': target_url, 'ids': ids, 'sig': sig}, separators=(',', ':')),
+            )
+            control.log(
+                f"Player: Synced {len(ids)} Kodi video bookmark(s) (type=0) for MAL #{self.mal_id} ep {self.episode}",
+                'info',
+            )
+        return ids
+
+    def _cleanup_kodi_bookmarks(self):
+        """Remove only Otaku-created type=0 bookmarks on playback teardown or native-chapter override."""
+        tracked = list(getattr(self, '_kodi_bookmark_ids', None) or [])
+        raw = control.playerWindow.getProperty(_KODI_BOOKMARKS_STATE_PROP)
+        control.playerWindow.clearProperty(_KODI_BOOKMARKS_STATE_PROP)
+        if raw:
+            state = control.loads_json(raw, default={})
+            if isinstance(state, dict):
+                for raw_id in (state.get('ids') or ()):
+                    if raw_id not in tracked:
+                        tracked.append(raw_id)
+        self._kodi_bookmark_ids = []
+        self._kodi_bookmarks_url = ''
+        self._kodi_bookmarks_sig = ''
+        if not tracked and not control.getBool('smartplay.kodi_bookmarks', default=False):
+            return 0
+        return kodi_video_db.cleanup_kodi_bookmarks(
+            bookmark_ids=tracked,
+            sweep_orphans=True,
+            find_db_fn=_find_latest_kodi_video_db,
+        )
 
     def _attempt_midstream_failover(self, reason='stream_error'):
         """Attempt seamless mid-stream Debrid/CDN reconnect at current playback position (NF-11)."""
@@ -588,6 +784,7 @@ class WatchlistPlayer(player):
             # NF-11 replacement PlayMedia interrupts old stream: preserve preResolved_*, playList, subs, and script.trakt.ids
             self._playback_stopped = True
             self._clear_scene_markers()
+            self._cleanup_kodi_bookmarks()
             return
         self._playback_stopped = True
         self._user_stopped_or_errored = True
@@ -595,6 +792,7 @@ class WatchlistPlayer(player):
         self._clear_preresolved_properties()
         self._clear_failover_attempts()
         self._clear_scene_markers()
+        self._cleanup_kodi_bookmarks()
         clear_trakt_ids()
         control.closeAllDialogs()
         playList.clear()
@@ -642,6 +840,7 @@ class WatchlistPlayer(player):
         self._persist_kodi_subtitle_delay()
         self._clear_failover_attempts()
         self._clear_scene_markers()
+        self._cleanup_kodi_bookmarks()
         control.closeAllDialogs()
         # Only purge temp subs when no next playlist episode is queued; during Zero-Wait
         # transitions, the incoming episode writes its own temp subs concurrently and
@@ -684,6 +883,7 @@ class WatchlistPlayer(player):
         self._clear_preresolved_properties()
         self._clear_failover_attempts()
         self._clear_scene_markers()
+        self._cleanup_kodi_bookmarks()
         clear_trakt_ids()
         control.closeAllDialogs()
         playList.clear()
@@ -904,6 +1104,7 @@ class WatchlistPlayer(player):
         for i in range(40):  # Increased attempts but shorter waits
             if self._monitor.playbackerror:
                 del self._monitor
+                self._cleanup_kodi_bookmarks()
                 return control.log('playbackerror', 'warning')
             if self.isPlayingVideo() and self.getTotalTime() != 0:
                 break
@@ -914,6 +1115,7 @@ class WatchlistPlayer(player):
         if not self.isPlayingVideo():
             if self._monitor:
                 del self._monitor
+            self._cleanup_kodi_bookmarks()
             control.log('Failed to start video playback', 'warning')
             return
 
@@ -1199,10 +1401,20 @@ class WatchlistPlayer(player):
             cached_pack = database.get_season_pack(self.mal_id, season)
             if cached_pack and source_utils.season_pack_covers_episode(cached_pack, next_ep):
                 control.log(f"Player: Pre-scrape bypassed — cached season pack covers ep {next_ep}", level='info')
+                if control.getBool('smartplay.kodi_bookmarks', default=False):
+                    threading.Thread(
+                        target=fetch_skip_windows_for_bookmarks,
+                        args=(self.mal_id, next_ep),
+                        kwargs={'budget_s': 4.0},
+                        name="Otaku-SkipWarmThread",
+                        daemon=True,
+                    ).start()
                 return
 
             def prescrape_worker():
                 try:
+                    if control.getBool('smartplay.kodi_bookmarks', default=False):
+                        fetch_skip_windows_for_bookmarks(self.mal_id, next_ep, budget_s=4.0)
                     control.log(f"Player: Background pre-scraping ep {next_ep} for {self.mal_id}", level='info')
                     if control.is_low_memory():
                         control.log("Player: Throttling background pre-scrape on low-memory device", level='info')

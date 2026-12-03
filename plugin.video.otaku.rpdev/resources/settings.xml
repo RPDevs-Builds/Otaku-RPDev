@@ -1466,6 +1466,11 @@
                     <default>true</default>
                     <control type="toggle" />
                 </setting>
+                <setting id="smartplay.kodi_bookmarks" type="boolean" label="30487" help="30488">
+                    <level>1</level>
+                    <default>false</default>
+                    <control type="toggle" />
+                </setting>
                 <setting id="ffprobe.chapters.enable" type="boolean" label="30467" help="30468">
                     <level>2</level>
                     <default>false</default>

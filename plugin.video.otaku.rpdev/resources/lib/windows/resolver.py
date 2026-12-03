@@ -525,6 +525,17 @@ class Resolver(BaseWindow):
         # Get the clean URL from item (hooks may have stripped headers)
         stream_url = item.getPath()
 
+        # Opt-in Kodi native bookmarks sync (CBookmark::STANDARD, type=0) before VideoPlayer opens
+        player.prepare_preplayback_kodi_bookmarks(
+            stream_url,
+            getattr(self, 'mal_id', ''),
+            getattr(self, 'episode', 1),
+            media_type=getattr(self, 'media_type', 'episode') or 'episode',
+            provider=selected_source.get('provider', '') if isinstance(selected_source, dict) else '',
+            chapters=linkInfo.get('chapters'),
+            total_time=float(video_info.get('duration') or 0),
+        )
+
         # Detect widget/TMDB player context — Container.PluginName won't match
         # our addon when playback is launched from a widget or external player.
         is_widget = xbmc.getInfoLabel('Container.PluginName') != control.ADDON_ID
@@ -570,6 +581,7 @@ class Resolver(BaseWindow):
         self.close()
 
         if self.abort:
+            player.cleanup_preplayback_kodi_bookmarks()
             failed_source = self.return_data.get('source', {}) if isinstance(self.return_data, dict) else {}
             mal_id = getattr(self, 'mal_id', None)
             episode = getattr(self, 'episode', None)

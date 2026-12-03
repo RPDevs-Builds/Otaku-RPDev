@@ -3454,3 +3454,11 @@ msgstr ""
 msgctxt "#30999"
 msgid "32-Bit Memory Watermark (MB)"
 msgstr ""
+
+msgctxt "#30487"
+msgid "Sync Intro/Outro to Kodi Bookmarks"
+msgstr ""
+
+msgctxt "#30488"
+msgid "Write Intro, Outro, Recap, and Post-Credits markers as temporary Kodi video bookmarks (type=0) in MyVideos*.db when streams lack native chapters. Enables seekbar ticks, Up/Down stepping, and VideoOSDBookmarks entries without affecting resume points. Auto-cleaned on stop (Default: Disabled)."
+msgstr ""

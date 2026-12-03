@@ -273,6 +273,17 @@ def _try_preresolved_handoff(mal_id, episode, params, resume, media_type='episod
     else:
         player.clear_trakt_ids()
 
+    # Opt-in Kodi native bookmarks sync (CBookmark::STANDARD, type=0) before VideoPlayer opens
+    player.prepare_preplayback_kodi_bookmarks(
+        item.getPath(),
+        mal_id,
+        episode,
+        media_type=media_type,
+        provider=sprovider,
+        chapters=preresolved_data.get('chapters'),
+        total_time=float(video_info.get('duration') or 0),
+    )
+
     if control.HANDLE is not None and control.HANDLE < 0:
         control.playList.clear()
         control.playList.add(item.getPath(), item)

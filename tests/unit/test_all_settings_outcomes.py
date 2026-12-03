@@ -186,6 +186,7 @@ PLAYBACK_SETTING_IDS = {
     "smartplay.continue_sequel",
     "chapters.python.enable",
     "smartplay.scene_markers",
+    "smartplay.kodi_bookmarks",
     "ffprobe.chapters.enable",
     "ffprobe.path",
     "smartplay.skipintrodialog",
@@ -788,8 +789,8 @@ class TestAllSettingsOutcomes(unittest.TestCase):
         across plugin.video.otaku.rpdev, service.otaku.rpdev, and service.subtitles.otaku.rpdev,
         ensuring 0 omitted settings.
         """
-        self.assertEqual(len(self.declared_settings), 522, f"Expected 522 declared settings, got {len(self.declared_settings)}")
-        self.assertEqual(len(TESTED_SETTING_IDS), 522, f"Expected 522 tested settings in registry, got {len(TESTED_SETTING_IDS)}")
+        self.assertEqual(len(self.declared_settings), 523, f"Expected 523 declared settings, got {len(self.declared_settings)}")
+        self.assertEqual(len(TESTED_SETTING_IDS), 523, f"Expected 523 tested settings in registry, got {len(TESTED_SETTING_IDS)}")
         self.assertEqual(
             set(self.declared_settings.keys()), TESTED_SETTING_IDS,
             "TESTED_SETTING_IDS does not match declared_settings across plugin + service + subtitles settings.xml"
@@ -800,7 +801,7 @@ class TestAllSettingsOutcomes(unittest.TestCase):
         self.assertEqual(len(PROVIDERS_SETTING_IDS), 20)
         self.assertEqual(len(SCRAPING_SETTING_IDS), 15)
         self.assertEqual(len(CACHE_SETTING_IDS), 16)
-        self.assertEqual(len(PLAYBACK_SETTING_IDS), 46)
+        self.assertEqual(len(PLAYBACK_SETTING_IDS), 47)
         self.assertEqual(len(SUBTITLES_SETTING_IDS), 38)
         self.assertEqual(len(SORT_AND_FILTER_SETTING_IDS), 48)
         self.assertEqual(len(ACCOUNTS_SETTING_IDS), 42)
@@ -1089,6 +1090,22 @@ class TestAllSettingsOutcomes(unittest.TestCase):
         control.setBool('smartplay.scene_markers', False)
         self.assertEqual(wp._publish_scene_markers(), [])
         self.assertEqual(control.playerWindow.getProperty('otaku.scene_markers'), '')
+
+        # Behavioral outcome: smartplay.kodi_bookmarks gates prepare_preplayback_kodi_bookmarks()
+        from resources.lib.ui import player as player_mod
+        control.setBool('smartplay.kodi_bookmarks', False)
+        with patch.object(player_mod, 'fetch_skip_windows_for_bookmarks') as mock_fetch:
+            self.assertEqual(player_mod.prepare_preplayback_kodi_bookmarks('https://cdn.example.com/ep1.mkv', '54743', 1), [])
+            mock_fetch.assert_not_called()
+        control.setBool('smartplay.kodi_bookmarks', True)
+        with patch.object(player_mod.kodi_video_db, 'cleanup_kodi_bookmarks', return_value=0), \
+             patch.object(player_mod, 'fetch_skip_windows_for_bookmarks', return_value={'intro_start': 31, 'intro_end': 119}) as mock_fetch, \
+             patch.object(player_mod.kodi_video_db, 'sync_kodi_bookmarks', return_value=[7, 8]) as mock_sync:
+            self.assertEqual(player_mod.prepare_preplayback_kodi_bookmarks('https://cdn.example.com/ep1.mkv', '54743', 1), [7, 8])
+            mock_fetch.assert_called_once()
+            mock_sync.assert_called_once()
+        control.playerWindow.clearProperty(player_mod._KODI_BOOKMARKS_STATE_PROP)
+        control.setBool('smartplay.kodi_bookmarks', False)
 
     # ── Category 6: Subtitles (25 settings) ────────────────────────────────────
 
@@ -1488,7 +1505,7 @@ class TestAllSettingsOutcomes(unittest.TestCase):
 
         # Verify clean_settings.get_active_setting_ids() keeps all declared settings (including legacy keys)
         active_ids = clean_settings.get_active_setting_ids(self.settings_xml_path)
-        self.assertEqual(len(active_ids), 431)
+        self.assertEqual(len(active_ids), 432)
         self.assertEqual(len(clean_settings.get_active_setting_ids(self.service_settings_xml_path)), 62)
         self.assertEqual(len(clean_settings.get_active_setting_ids(self.subtitle_settings_xml_path)), 29)
         for legacy_key in LEGACY_LEVEL_4_KEYS:

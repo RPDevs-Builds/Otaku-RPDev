@@ -166,6 +166,136 @@ class TestKodiVideoDb(unittest.TestCase):
         self.assertIsNone(kodi_video_db.read_subtitle_delay_ms(['plugin://x/ep01.mkv'], db_path=db_file))
         self.assertIsNone(kodi_video_db.read_subtitle_delay_ms(['nonexistent.mkv'], db_path=db_file))
 
+    # ── Kodi Bookmarks (CBookmark::STANDARD, type=0) sync & cleanup ──────
+
+    @staticmethod
+    def _build_bookmark_db(path):
+        conn = sqlite3.connect(path)
+        try:
+            conn.execute("CREATE TABLE path (idPath INTEGER PRIMARY KEY, strPath TEXT)")
+            conn.execute("CREATE TABLE files (idFile INTEGER PRIMARY KEY, idPath INTEGER, strFilename TEXT)")
+            conn.execute("CREATE TABLE settings (idFile INTEGER PRIMARY KEY, SubtitleDelay REAL)")
+            conn.execute(
+                "CREATE TABLE bookmark ("
+                "idBookmark INTEGER PRIMARY KEY, idFile INTEGER, timeInSeconds DOUBLE, "
+                "totalTimeInSeconds DOUBLE, thumbNailImage TEXT, player TEXT, playerState TEXT, type INTEGER)"
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def test_split_kodi_video_path_matches_kodi_video_database_rules(self):
+        """Happy & edge: HTTPS URLs, query strings, pipe protocol options, plugin://, and local paths."""
+        self.assertEqual(
+            kodi_video_db.split_kodi_video_path('https://cdn.example.com/a/b/ep01.mkv'),
+            ('https://cdn.example.com/a/b/', 'ep01.mkv'),
+        )
+        self.assertEqual(
+            kodi_video_db.split_kodi_video_path('https://cdn.example.com/a/b/ep01.mkv?token=xyz'),
+            ('https://cdn.example.com/a/b/', 'ep01.mkv'),
+        )
+        self.assertEqual(
+            kodi_video_db.split_kodi_video_path('https://cdn.example.com/a/b/ep01.mkv|User-Agent=Kodi&Referer=https%3A%2F%2Fsite.com'),
+            ('https://cdn.example.com/a/b/|User-Agent=Kodi&Referer=https%3A%2F%2Fsite.com', 'ep01.mkv'),
+        )
+        self.assertEqual(
+            kodi_video_db.split_kodi_video_path('plugin://plugin.video.otaku.rpdev/play/54743/4'),
+            ('plugin://plugin.video.otaku.rpdev/play/54743/', 'plugin://plugin.video.otaku.rpdev/play/54743/4'),
+        )
+        self.assertEqual(
+            kodi_video_db.split_kodi_video_path('plugin://plugin.video.otaku.rpdev/play/54743/4?resume=100'),
+            ('plugin://plugin.video.otaku.rpdev/play/54743/4/', 'plugin://plugin.video.otaku.rpdev/play/54743/4?resume=100'),
+        )
+        self.assertEqual(kodi_video_db.split_kodi_video_path(''), ('', ''))
+
+    def test_get_bookmark_badge_path_resolves_bundled_pngs(self):
+        """Every declared bookmark kind resolves to an existing bundled PNG badge (<16 KB)."""
+        for kind in kodi_video_db.BOOKMARK_BADGE_FILES:
+            badge_path = kodi_video_db.get_bookmark_badge_path(kind)
+            self.assertTrue(os.path.isfile(badge_path), f"Missing badge PNG for {kind}: {badge_path}")
+            self.assertLess(os.path.getsize(badge_path), 16384)
+        self.assertEqual(kodi_video_db.get_bookmark_badge_path('unknown_kind'), '')
+
+    def test_sync_and_cleanup_kodi_bookmarks_preserves_resume_and_user_bookmarks(self):
+        """Happy & isolation: type=0 Otaku rows sync idempotently and clean up without touching type=1/2 or user rows."""
+        db_file = os.path.join(self.tmp_dir, 'MyVideos150.db')
+        self._build_bookmark_db(db_file)
+
+        stream_url = 'https://cdn.example.com/dl/Dead_Mount_S01E16.mkv'
+        # Pre-seed a resume bookmark (type=1), an episode bookmark (type=2), and a user manual bookmark (type=0)
+        conn = sqlite3.connect(db_file)
+        conn.execute("INSERT INTO path (idPath, strPath) VALUES (1, 'https://cdn.example.com/dl/')")
+        conn.execute("INSERT INTO files (idFile, idPath, strFilename) VALUES (10, 1, 'Dead_Mount_S01E16.mkv')")
+        conn.execute(
+            "INSERT INTO bookmark VALUES (101, 10, 500.0, 1440.0, '', 'VideoPlayer', '', 1)"
+        )
+        conn.execute(
+            "INSERT INTO bookmark VALUES (102, 10, 720.0, 1440.0, '/thumbs/ep.jpg', 'VideoPlayer', '', 2)"
+        )
+        conn.execute(
+            "INSERT INTO bookmark VALUES (103, 10, 132.0, 1440.0, '/profile/Thumbnails/Video/Bookmarks/abc_132.jpg', 'VideoPlayer', '', 0)"
+        )
+        conn.commit()
+        conn.close()
+
+        entries = [
+            {'kind': 'intro_start', 'time': 132.0, 'thumb': kodi_video_db.get_bookmark_badge_path('intro_start')},
+            {'kind': 'intro_end', 'time': 220.0, 'thumb': kodi_video_db.get_bookmark_badge_path('intro_end')},
+            {'kind': 'outro_start', 'time': 1326.0, 'thumb': kodi_video_db.get_bookmark_badge_path('outro_start')},
+        ]
+        ids = kodi_video_db.sync_kodi_bookmarks(stream_url, entries, total_time=1440.0, db_path=db_file)
+        # 132.0 skipped because user manual bookmark already sits at 132.0 (±0.5s guard)
+        self.assertEqual(len(ids), 2)
+
+        # Re-sync idempotently with updated total_time (must replace only prior Otaku rows, no duplicates)
+        ids_2 = kodi_video_db.sync_kodi_bookmarks(stream_url, entries, total_time=1450.0, db_path=db_file)
+        self.assertEqual(len(ids_2), 2)
+
+        conn = sqlite3.connect(db_file)
+        rows = conn.execute(
+            "SELECT idBookmark, timeInSeconds, totalTimeInSeconds, thumbNailImage, player, playerState, type "
+            "FROM bookmark WHERE idFile = 10 ORDER BY idBookmark"
+        ).fetchall()
+        conn.close()
+        # 3 pre-seeded rows + 2 Otaku rows
+        self.assertEqual(len(rows), 5)
+        otaku_rows = [r for r in rows if r[0] in ids_2]
+        self.assertEqual([r[1] for r in otaku_rows], [220.0, 1326.0])
+        for r in otaku_rows:
+            self.assertEqual(r[2], 1450.0)
+            self.assertEqual(r[4], 'VideoPlayer')
+            self.assertEqual(r[5], '')
+            self.assertEqual(r[6], 0)
+
+        # Cleanup removes ONLY Otaku type=0 rows; resume, episode, user manual, files, and path remain intact
+        deleted = kodi_video_db.cleanup_kodi_bookmarks(bookmark_ids=ids_2, sweep_orphans=True, db_path=db_file)
+        self.assertEqual(deleted, 2)
+
+        conn = sqlite3.connect(db_file)
+        remaining = conn.execute("SELECT idBookmark, type FROM bookmark ORDER BY idBookmark").fetchall()
+        files_cnt = conn.execute("SELECT COUNT(*) FROM files WHERE idFile = 10").fetchone()[0]
+        conn.close()
+        self.assertEqual(remaining, [(101, 1), (102, 2), (103, 0)])
+        self.assertEqual(files_cnt, 1)
+
+    def test_sync_and_cleanup_graceful_noop_on_missing_or_incomplete_db(self):
+        """Negative: missing DB (MariaDB/MySQL), missing bookmark table, or empty inputs no-op safely."""
+        missing_db = os.path.join(self.tmp_dir, 'missing.db')
+        self.assertEqual(kodi_video_db.sync_kodi_bookmarks('', [{'kind': 'intro_end', 'time': 90}], db_path=missing_db), [])
+        self.assertEqual(kodi_video_db.sync_kodi_bookmarks('https://x/a.mkv', [], db_path=missing_db), [])
+        self.assertEqual(kodi_video_db.sync_kodi_bookmarks('https://x/a.mkv', [{'kind': 'intro_end', 'time': 90}], db_path=missing_db), [])
+        self.assertEqual(kodi_video_db.cleanup_kodi_bookmarks(bookmark_ids=[1], db_path=missing_db), 0)
+        self.assertEqual(kodi_video_db.cleanup_kodi_bookmarks(bookmark_ids=[], sweep_orphans=False, db_path=missing_db), 0)
+
+        # DB without bookmark table
+        no_bm_db = os.path.join(self.tmp_dir, 'MyVideos150.db')
+        _build_video_db(no_bm_db)
+        self.assertEqual(
+            kodi_video_db.sync_kodi_bookmarks('https://x/a.mkv', [{'kind': 'intro_end', 'time': 90}], db_path=no_bm_db),
+            [],
+        )
+        self.assertEqual(kodi_video_db.cleanup_kodi_bookmarks(bookmark_ids=[1], db_path=no_bm_db), 0)
+
 
 if __name__ == '__main__':
     unittest.main()

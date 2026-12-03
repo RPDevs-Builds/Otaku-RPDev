@@ -720,3 +720,315 @@ def handle_scene_marker_action(action='menu'):
     control.log(f"SceneMarkers: action={act!r} from={cur_time:.1f}s -> {target.get('title')!r} ({seek_pos:.1f}s)", 'info')
     control.notify(control.ADDON_NAME, f"Scene: {target.get('title', 'Chapter')} ({mm:02d}:{ss:02d})", time=2500, sound=False)
     return True
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+#  Kodi Native Video Bookmarks (CBookmark::STANDARD, type=0) Sync Helpers
+# ═══════════════════════════════════════════════════════════════════════════
+
+_KODI_BOOKMARK_KIND_PRIORITY = {
+    'post_credits': 70,
+    'intro_end': 60,
+    'intro_start': 50,
+    'outro_start': 40,
+    'outro_end': 30,
+    'recap_start': 20,
+    'recap_end': 10,
+}
+
+
+def build_kodi_bookmark_entries(
+    intro_start=0,
+    intro_end=0,
+    outro_start=0,
+    outro_end=0,
+    recap_start=0,
+    recap_end=0,
+    post_credits_start=0,
+    post_credits_end=0,
+    total_time=0,
+    badge_path_fn=None,
+):
+    """Build chronologically sorted, deduplicated Kodi type=0 bookmark entries with badge thumbs."""
+    from resources.lib.ui import kodi_video_db
+
+    resolver = badge_path_fn or kodi_video_db.get_bookmark_badge_path
+    total_s = max(0.0, float(total_time or 0.0))
+
+    raw = []
+
+    r_start = float(recap_start or 0.0)
+    r_end = float(recap_end or 0.0)
+    i_start = float(intro_start or 0.0)
+    i_end = float(intro_end or 0.0)
+    o_start = float(outro_start or 0.0)
+    o_end = float(outro_end or 0.0)
+    pc_start = float(post_credits_start or 0.0)
+    _ = post_credits_end  # reserved for callers passing full segment bounds
+
+    if r_end > r_start:
+        if r_start >= 3.0:
+            raw.append(('recap_start', r_start))
+        if not (i_end > i_start and abs(r_end - i_start) <= 5.0):
+            raw.append(('recap_end', r_end))
+
+    if i_end > i_start:
+        if i_start >= 3.0:
+            raw.append(('intro_start', i_start))
+        if total_s <= 0.0 or i_end < total_s - 2.0:
+            raw.append(('intro_end', i_end))
+
+    if o_start > 0.0 and o_end > o_start:
+        raw.append(('outro_start', o_start))
+        near_post_credits = pc_start > 0.0 and abs(o_end - pc_start) <= 5.0
+        before_eof = total_s <= 0.0 or o_end < total_s - 2.0
+        if not near_post_credits and before_eof and (o_end - o_start) > 5.0:
+            raw.append(('outro_end', o_end))
+
+    if pc_start > 0.0 and (total_s <= 0.0 or pc_start < total_s - 2.0):
+        raw.append(('post_credits', pc_start))
+
+    raw.sort(key=lambda pair: (pair[1], -_KODI_BOOKMARK_KIND_PRIORITY.get(pair[0], 0)))
+
+    deduped = []
+    for kind, t_sec in raw:
+        t_round = round(t_sec, 2)
+        if deduped and abs(t_round - deduped[-1]['time']) <= 2.0:
+            prev_prio = _KODI_BOOKMARK_KIND_PRIORITY.get(deduped[-1]['kind'], 0)
+            cur_prio = _KODI_BOOKMARK_KIND_PRIORITY.get(kind, 0)
+            if cur_prio > prev_prio:
+                deduped[-1] = {
+                    'kind': kind,
+                    'time': t_round,
+                    'thumb': str(resolver(kind) or ''),
+                }
+            continue
+        deduped.append({
+            'kind': kind,
+            'time': t_round,
+            'thumb': str(resolver(kind) or ''),
+        })
+
+    return deduped
+
+
+def _extract_first_interval(res):
+    if isinstance(res, dict) and res.get('results'):
+        first = res['results'][0]
+        if isinstance(first, dict) and isinstance(first.get('interval'), dict):
+            iv = first['interval']
+            if 'startTime' in iv and 'endTime' in iv:
+                return float(iv['startTime']), float(iv['endTime'])
+    return None
+
+
+def fetch_skip_windows_for_bookmarks(mal_id, episode, provider='', budget_s=1.5, cache_only=False):
+    """Fast cache-first + bounded-network skip window lookup for pre-playback Kodi bookmarks.
+
+    Checks local cache.db (0ms via database.peek) across AniSkip, Anime-Skip, and IntroDB;
+    on a cold miss when cache_only=False, runs the existing cached skip-API chain in a daemon
+    worker capped to budget_s seconds (abort-aware) so playback startup is never blocked.
+    """
+    import threading
+    from resources.lib.endpoints import aniskip, anime_skip, introdb
+    from resources.lib.pages import EMBED_SKIP_PREFIXES
+
+    result = {
+        'intro_start': 0,
+        'intro_end': 0,
+        'outro_start': 0,
+        'outro_end': 0,
+        'recap_start': 0,
+        'recap_end': 0,
+        'post_credits_start': 0,
+        'post_credits_end': 0,
+        'timed_out': False,
+    }
+    if not mal_id:
+        return result
+    try:
+        ep_num = int(episode or 1)
+    except (TypeError, ValueError):
+        return result
+
+    skipintro_en = control.getBool('skipintro.aniskip.enable')
+    skipoutro_en = control.getBool('skipoutro.aniskip.enable')
+    animeskip_en = control.getBool('animeskip.enable', True)
+    animeskip_key = control.getSetting('animeskip.apikey') or anime_skip.DEFAULT_CLIENT_ID
+    animeskip_intro_en = control.getBool('skipintro.animeskip.enable', True)
+    animeskip_outro_en = control.getBool('skipoutro.animeskip.enable', True)
+    introdb_en = control.getBool('introdb.enable', True)
+    introdb_intro_en = control.getBool('skipintro.introdb.enable', True)
+    introdb_outro_en = control.getBool('skipoutro.introdb.enable', True)
+
+    intro_offset = control.getInt('skipintro.aniskip.offset')
+    outro_offset = control.getInt('skipoutro.aniskip.offset')
+    series_override = database.get_series_override(mal_id)
+    overrides = resolve_series_playback_overrides(series_override)
+    if 'skipintro_offset' in overrides:
+        intro_offset = overrides['skipintro_offset']
+    if 'skipoutro_offset' in overrides:
+        outro_offset = overrides['skipoutro_offset']
+
+    if not (skipintro_en or skipoutro_en or introdb_en):
+        return result
+
+    def _apply_intro(start_s, end_s):
+        if result['intro_end'] > result['intro_start']:
+            return
+        result['intro_start'] = max(0, int(start_s) + intro_offset)
+        result['intro_end'] = int(end_s) + intro_offset
+
+    def _apply_outro(start_s, end_s):
+        if result['outro_end'] > result['outro_start']:
+            return
+        result['outro_start'] = max(0, int(start_s) + outro_offset)
+        result['outro_end'] = int(end_s) + outro_offset
+
+    # 0. Embed skip coordinates already persisted by embed extractor (read-only peek)
+    if provider in EMBED_SKIP_PREFIXES:
+        emb_in_s = control.getInt(f'{provider}.skipintro.start')
+        emb_in_e = control.getInt(f'{provider}.skipintro.end')
+        emb_out_s = control.getInt(f'{provider}.skipoutro.start')
+        emb_out_e = control.getInt(f'{provider}.skipoutro.end')
+        if skipintro_en and emb_in_s != -1 and emb_in_e > emb_in_s:
+            _apply_intro(emb_in_s, emb_in_e)
+        if skipoutro_en and emb_out_s != -1 and emb_out_e > emb_out_s:
+            _apply_outro(emb_out_s, emb_out_e)
+
+    # 1. Instant 0ms cache-only peek (AniSkip -> Anime-Skip -> IntroDB)
+    if skipintro_en and result['intro_end'] <= result['intro_start']:
+        for stype in ('op', 'mixed-op'):
+            iv = _extract_first_interval(database.peek(aniskip._fetch_skip_times, 168, mal_id, ep_num, stype, key='aniskip'))
+            if iv:
+                _apply_intro(*iv)
+                break
+    if skipoutro_en and result['outro_end'] <= result['outro_start']:
+        for stype in ('ed', 'mixed-ed'):
+            iv = _extract_first_interval(database.peek(aniskip._fetch_skip_times, 168, mal_id, ep_num, stype, key='aniskip'))
+            if iv:
+                _apply_outro(*iv)
+                break
+
+    if animeskip_en and ((skipintro_en and animeskip_intro_en and result['intro_end'] <= result['intro_start']) or (skipoutro_en and animeskip_outro_en and result['outro_end'] <= result['outro_start'])):
+        mapping = database.get_mappings(int(mal_id) if str(mal_id).isdigit() else mal_id, 'mal_id') or {}
+        anilist_id = mapping.get('anilist_id') or (int(mal_id) if str(mal_id).isdigit() else mal_id)
+        cached_as = database.peek(anime_skip._fetch_skip_times, 168, anilist_id, ep_num, animeskip_key, key='animeskip')
+        if isinstance(cached_as, dict):
+            if skipintro_en and animeskip_intro_en and isinstance(cached_as.get('op'), dict):
+                _apply_intro(cached_as['op']['startTime'], cached_as['op']['endTime'])
+            if skipoutro_en and animeskip_outro_en and isinstance(cached_as.get('ed'), dict):
+                _apply_outro(cached_as['ed']['startTime'], cached_as['ed']['endTime'])
+
+    if introdb_en:
+        mapping = database.get_mappings(int(mal_id) if str(mal_id).isdigit() else mal_id, 'mal_id') or {}
+        imdb_id = mapping.get('imdb_id')
+        season_raw = mapping.get('thetvdb_season')
+        try:
+            season = max(1, int(season_raw)) if season_raw not in (None, '', '0', 0, 'a') else 1
+        except (TypeError, ValueError):
+            season = 1
+        if imdb_id:
+            cached_idb = database.peek(introdb._fetch_segments, 168, imdb_id, season, ep_num, False, key='introdb')
+            if isinstance(cached_idb, dict):
+                intro_seg = cached_idb.get('intro')
+                outro_seg = cached_idb.get('outro')
+                recap_seg = cached_idb.get('recap')
+                post_seg = cached_idb.get('post_credits')
+                if skipintro_en and introdb_intro_en and isinstance(intro_seg, dict) and intro_seg.get('start_sec') is not None and intro_seg.get('end_sec') is not None:
+                    _apply_intro(intro_seg['start_sec'], intro_seg['end_sec'])
+                if skipoutro_en and introdb_outro_en and isinstance(outro_seg, dict) and outro_seg.get('start_sec') is not None and outro_seg.get('end_sec') is not None:
+                    _apply_outro(outro_seg['start_sec'], outro_seg['end_sec'])
+                if isinstance(recap_seg, dict) and recap_seg.get('start_sec') is not None and recap_seg.get('end_sec') is not None:
+                    result['recap_start'] = int(recap_seg['start_sec'])
+                    result['recap_end'] = int(recap_seg['end_sec'])
+                if isinstance(post_seg, dict) and post_seg.get('start_sec') is not None and post_seg.get('end_sec') is not None:
+                    result['post_credits_start'] = int(post_seg['start_sec'])
+                    result['post_credits_end'] = int(post_seg['end_sec'])
+
+    have_intro = result['intro_end'] > result['intro_start']
+    have_outro = result['outro_end'] > result['outro_start']
+    if cache_only or float(budget_s or 0.0) <= 0.0 or (have_intro and have_outro) or (have_intro and not skipoutro_en) or (have_outro and not skipintro_en):
+        return result
+
+    # 2. Bounded network fetch (cached into cache.db for 168h so WatchlistPlayer reuses immediately)
+    worker_result = dict(result)
+    done_evt = threading.Event()
+
+    def _worker():
+        try:
+            def _w_intro(s, e):
+                if worker_result['intro_end'] <= worker_result['intro_start']:
+                    worker_result['intro_start'] = max(0, int(s) + intro_offset)
+                    worker_result['intro_end'] = int(e) + intro_offset
+
+            def _w_outro(s, e):
+                if worker_result['outro_end'] <= worker_result['outro_start']:
+                    worker_result['outro_start'] = max(0, int(s) + outro_offset)
+                    worker_result['outro_end'] = int(e) + outro_offset
+
+            if skipintro_en and worker_result['intro_end'] <= worker_result['intro_start']:
+                for stype in ('op', 'mixed-op'):
+                    iv = _extract_first_interval(aniskip.get_skip_times(mal_id, ep_num, stype))
+                    if iv:
+                        _w_intro(*iv)
+                        break
+            if skipoutro_en and worker_result['outro_end'] <= worker_result['outro_start']:
+                for stype in ('ed', 'mixed-ed'):
+                    iv = _extract_first_interval(aniskip.get_skip_times(mal_id, ep_num, stype))
+                    if iv:
+                        _w_outro(*iv)
+                        break
+
+            if animeskip_en:
+                if skipintro_en and animeskip_intro_en and worker_result['intro_end'] <= worker_result['intro_start']:
+                    iv = _extract_first_interval(anime_skip.get_skip_times(mal_id, ep_num, 'op', client_id=animeskip_key))
+                    if iv:
+                        _w_intro(*iv)
+                if skipoutro_en and animeskip_outro_en and worker_result['outro_end'] <= worker_result['outro_start']:
+                    iv = _extract_first_interval(anime_skip.get_skip_times(mal_id, ep_num, 'ed', client_id=animeskip_key))
+                    if iv:
+                        _w_outro(*iv)
+
+            if introdb_en:
+                if skipintro_en and introdb_intro_en and worker_result['intro_end'] <= worker_result['intro_start']:
+                    iv = _extract_first_interval(introdb.get_skip_times(mal_id, ep_num, 'op'))
+                    if iv:
+                        _w_intro(*iv)
+                if skipoutro_en and introdb_outro_en and worker_result['outro_end'] <= worker_result['outro_start']:
+                    iv = _extract_first_interval(introdb.get_skip_times(mal_id, ep_num, 'ed'))
+                    if iv:
+                        _w_outro(*iv)
+                extras = introdb.get_extra_segments(mal_id, ep_num) or {}
+                if extras.get('recap'):
+                    worker_result['recap_start'] = int(extras['recap']['startTime'])
+                    worker_result['recap_end'] = int(extras['recap']['endTime'])
+                if extras.get('post_credits'):
+                    worker_result['post_credits_start'] = int(extras['post_credits']['startTime'])
+                    worker_result['post_credits_end'] = int(extras['post_credits']['endTime'])
+        except Exception as e:
+            control.log(f"Player: Bounded pre-playback skip lookup failed: {e}", 'debug')
+        finally:
+            try:
+                database.close_thread_connections()
+            except Exception:
+                pass
+            done_evt.set()
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+    remaining = float(budget_s)
+    while remaining > 0.0 and not done_evt.is_set():
+        if control.abort_requested():
+            result['timed_out'] = True
+            return result
+        slice_s = min(0.2, remaining)
+        if done_evt.wait(slice_s):
+            break
+        remaining -= slice_s
+
+    if done_evt.is_set():
+        return worker_result
+
+    result['timed_out'] = True
+    return result

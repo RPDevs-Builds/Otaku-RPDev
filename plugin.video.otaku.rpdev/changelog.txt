@@ -1,3 +1,9 @@
+Changelog v6.12.5 (2026-12-02):
+- Kodi Native Bookmarks Sync:
+  - Add opt-in Sync Intro/Outro to Kodi Bookmarks (smartplay.kodi_bookmarks) writing CBookmark::STANDARD (type=0) markers to MyVideos*.db when streams lack native chapters
+  - Add fast 0ms cached + 1.5s bounded pre-playback lookup before setResolvedUrl with async WatchlistPlayer fallback and 70% next-episode pre-warming
+  - Bundle 16:9 bookmark badge thumbnails (Intro, Intro End, Outro, Outro End, Recap, Post-Credits) and auto-clean only Otaku type=0 rows on teardown or native demuxer chapter detection
+
 Changelog v6.12.4 (2026-12-02):
 - Sub Timeout & Zip Ep Matching:
   - Use non-blocking shutdown(wait=False) on timeout in search_all_services and guard alt_meta retries with remaining budget so hung subtitle providers never block results an extra 10-12s

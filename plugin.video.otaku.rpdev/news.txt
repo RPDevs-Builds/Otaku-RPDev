@@ -1,7 +1,23 @@
 ========================
+[B]OTAKU RPDEV v6.12.5[/B]
+Kodi Native Bookmarks Sync
+========================
+
+v6.12.5 Highlights:
+  * Add opt-in Sync Intro/Outro to Kodi Bookmarks (smartplay.kodi_bookmarks)
+    writing CBookmark::STANDARD (type=0) markers to MyVideos*.db when
+    streams lack native chapters
+  * Add fast 0ms cached + 1.5s bounded pre-playback lookup before
+    setResolvedUrl with async WatchlistPlayer fallback and 70% next-episode
+    pre-warming
+  * Bundle 16:9 bookmark badge thumbnails (Intro, Intro End, Outro, Outro
+    End, Recap, Post-Credits) and auto-clean only Otaku type=0 rows on
+    teardown or native demuxer chapter detection
+
+--------------------------------
 [B]OTAKU RPDEV v6.12.4[/B]
 Sub Timeout & Zip Ep Matching
-========================
+--------------------------------
 
 v6.12.4 Highlights:
   * Use non-blocking shutdown(wait=False) on timeout in search_all_services
