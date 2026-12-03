@@ -179,5 +179,8 @@ class Sources(TorrentScraperBase):
             cached=cached,
             parse_size_str=True,
             mark_batch_if_pack=True,
-            extra_fields={'filename': res.get('filename', '')},
+            extra_fields={
+                'filename': res.get('filename', ''),
+                'per_episode_size': True,
+            },
         )

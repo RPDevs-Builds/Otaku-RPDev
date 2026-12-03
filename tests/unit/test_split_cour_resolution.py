@@ -531,3 +531,165 @@ def test_source_select_labels_full_season_split_cour_packs_part1_part2():
     assert disp_ep == single_ep['release_title']
     assert 'PART 1/2' not in info_ep
 
+
+def test_sort_sources_preserves_torrentio_per_episode_size_and_dedups_hashes():
+    # Torrentio already reports per-episode size (328 MB); must NOT divide by 12 into 27 MB (< minGB=0.1)
+    torrents = [
+        {
+            'release_title': '[EMBER] Dead Mount Death Play (2023) (Season 1 | Part 02) [1080p] [Dual Audio] (Batch)',
+            'hash': 'h_ember',
+            'type': 'torrent',
+            'provider': 'Tio (NyaaSi)',
+            'debrid_provider': 'Premiumize',
+            'quality': 3,
+            'size': '328.73 MB',
+            'byte_size': int(328.73 * 1024 * 1024),
+            'info': ['HEVC', 'DUAL-AUDIO', 'BATCH'],
+            'lang': 1,
+            'cached': True,
+            'seeders': 40,
+            'package': True,
+            'is_pack': True,
+            'per_episode_size': True,
+            'filename': 'S01E15-The Vampire.mkv',
+        },
+        # Duplicate hash from nyaa + animetosho -> must deduplicate to 1 row keeping best seeders/filename
+        {
+            'release_title': '[Sokudo] Dead Mount Death Play S01 [1080p AV1][dual audio]',
+            'hash': 'h_sokudo',
+            'type': 'torrent',
+            'provider': 'nyaa',
+            'debrid_provider': 'Premiumize',
+            'quality': 3,
+            'size': '7.2 GB',
+            'byte_size': int(7.2 * 1024 ** 3),
+            'info': ['AV1', 'DUAL-AUDIO', 'BATCH'],
+            'lang': 1,
+            'cached': True,
+            'seeders': 10,
+            'package': True,
+            'absolute_episode': '15',
+        },
+        {
+            'release_title': '[Sokudo] Dead Mount Death Play S01 [1080p AV1][dual audio]',
+            'hash': 'h_sokudo',
+            'type': 'torrent',
+            'provider': 'Tio (NyaaSi)',
+            'debrid_provider': 'Premiumize',
+            'quality': 3,
+            'size': '303.4 MB',
+            'byte_size': int(303.4 * 1024 * 1024),
+            'info': ['AV1', 'DUAL-AUDIO', 'BATCH'],
+            'lang': 1,
+            'cached': True,
+            'seeders': 50,
+            'package': True,
+            'per_episode_size': True,
+            'filename': '[Sokudo] Dead Mount Death Play - S01E15.mkv',
+        },
+    ]
+    int_settings = {
+        'general.minResolution': 0,
+        'general.maxResolution': 4,
+        'general.fileFilter': 2,
+        'general.episode.maxGB': 5,
+        'general.source': 2,
+    }
+    with patch('resources.lib.pages.control.getInt', side_effect=lambda k, default=0: int_settings.get(k, default)), \
+         patch('resources.lib.pages.control.getNumber', return_value=0.15), \
+         patch('resources.lib.pages.control.getBool', return_value=False), \
+         patch('resources.lib.pages.control.getStringList', return_value=[]), \
+         patch('resources.lib.pages.control.getSetting', return_value=''), \
+         patch.object(database, 'get_show', return_value=None), \
+         patch.object(database, 'get_show_meta', return_value=None), \
+         patch.object(database, 'get_mapping_aliases', return_value=['Dead Mount Death Play (2023)']), \
+         patch.object(database, 'get_anilist_enrichment_batch', return_value={}), \
+         patch.object(database, 'get_mappings', return_value={'thetvdb_season': 1, 'thetvdb_part': 2, 'year': 2023}), \
+         patch.object(database, 'get_series_override', return_value=None), \
+         patch.object(database, 'get_last_played_source', return_value=None):
+        ranked = pages.Sources.sortSources(
+            torrents, [], [], [], [], 'episode', 24,
+            mal_id=54743, show_title='Dead Mount Death Play Part 2', season=1, part=2,
+        )
+    hashes = [r['hash'] for r in ranked]
+    assert 'h_ember' in hashes  # Retained! Not double-divided below minGB=0.15
+    assert hashes.count('h_sokudo') == 1  # Deduplicated across providers
+    sokudo = next(r for r in ranked if r['hash'] == 'h_sokudo')
+    assert sokudo['filename'] == '[Sokudo] Dead Mount Death Play - S01E15.mkv'
+    assert sokudo['absolute_episode'] == '15'
+
+
+def test_wbdp_leading_episode_filename_matches_best_match_and_resolver():
+    files = [
+        {'path': '/[WBDP] 03 - The Necromancer [BD][1080p-FLAC-FLAC][HEVC] [AAAA1111].mkv'},
+        {'path': '/[WBDP] 15 - The Vampire [BD][1080p-FLAC-FLAC][HEVC] [1EC6CE8B].mkv'},
+    ]
+    with patch.object(source_utils, 'is_file_ext_valid', return_value=True):
+        picked = source_utils.get_best_match('path', files, '15|03', pack_select=False)
+    assert picked['path'].endswith('[1EC6CE8B].mkv')
+
+    src = {
+        'episode_re': '03',
+        'absolute_episode': '15',
+        'filename': '[WBDP] 15 - The Vampire [BD][1080p-FLAC-FLAC][HEVC] [1EC6CE8B].mkv',
+    }
+    ep_spec, fname = resolver._prepare_torrent_episode_and_filename(src, '3', mal_id=54743)
+    assert ep_spec == '15|03'
+    assert fname == src['filename']
+
+
+def test_subtitle_download_extracts_local_ep_from_part2_zip_rejects_part1_zip(tmp_path):
+    import io
+    import zipfile
+    from resources.lib.subtitles import download as sub_dl
+
+    def _make_zip():
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w') as zf:
+            for ep in range(1, 13):
+                zf.writestr(
+                    f'Dead.Mount.Death.Play.E{ep:02d}.srt',
+                    f'1\n00:00:01,000 --> 00:00:04,000\nLine for ep {ep}\n',
+                )
+        return buf.getvalue()
+
+    zip_bytes = _make_zip()
+    meta = VideoMeta(
+        tvshow='Dead Mount Death Play',
+        season='1',
+        episode='15',
+        local_episode='3',
+        episode_offset=12,
+        languages=['English'],
+        preferred_lang='en',
+    )
+
+    # 1. Explicit Part 2 zip -> falls back to local_episode=3 and succeeds
+    p2_res = SubtitleResult(
+        service_name='subsource',
+        display_name='SubSource',
+        name='Dead Mount Death Play Part 2 Ep 01-12',
+        lang='English',
+        lang_code='en',
+        download_url='https://example.test/p2.zip',
+    )
+    with patch('resources.lib.subtitles.services.subsource.SubSourceService.download', return_value=zip_bytes):
+        out_p2 = sub_dl.download_and_prepare_subtitle(p2_res, meta, {}, dest_dir=str(tmp_path))
+    assert out_p2 is not None
+    with open(out_p2, 'r', encoding='utf-8') as fp:
+        assert 'Line for ep 3' in fp.read()
+
+    # 2. Unmarked Part 1 zip -> STILL rejected (must NOT fall back to ep 3 of Part 1!)
+    p1_res = SubtitleResult(
+        service_name='subsource',
+        display_name='SubSource',
+        name='Dead Mount Death Play Ep 01-12',
+        lang='English',
+        lang_code='en',
+        download_url='https://example.test/p1.zip',
+    )
+    with patch('resources.lib.subtitles.services.subsource.SubSourceService.download', return_value=zip_bytes):
+        out_p1 = sub_dl.download_and_prepare_subtitle(p1_res, meta, {}, dest_dir=str(tmp_path))
+    assert out_p1 is None
+
+

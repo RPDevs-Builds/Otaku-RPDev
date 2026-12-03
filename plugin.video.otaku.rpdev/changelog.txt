@@ -1,3 +1,9 @@
+Changelog v6.12.3 (2026-12-02):
+- Pack Size, WBDP & Part 2 Zips:
+  - Fix Torrentio per-episode pack sizes being double-divided by 12 below minGB in sortSources (restoring EMBER Part 02, Yameii, and other cached packs) and deduplicate identical torrent hashes across providers
+  - Support leading episode-number filenames (e.g. '[WBDP] 15 - Title.mkv') in source_utils._compile_cache_check_reg() so BD dual-audio packs resolve on first attempt without failing prefetch
+  - Allow local_episode fallback inside explicit Part 2+/Cour 2+ subtitle zip archives in subtitles/download.py while continuing to reject unmarked Part 1 01-12 zips
+
 Changelog v6.12.2 (2026-12-02):
 - RD/AD Split-Cour Cache & Labels:
   - Apply mappings.db split-cour episode offset and clean integer normalization in Real-Debrid and AllDebrid external cache checks (debrid/__init__.py, debrid_cache.py) so Part 2 single-episode torrents check S01E15 instead of Part 1 S01E03

@@ -10,7 +10,7 @@ import time
 from typing import Optional, Dict, Any
 import xbmc
 import xbmcvfs
-from resources.lib.ui import control, embed_extractor
+from resources.lib.ui import control, embed_extractor, source_utils
 from resources.lib.subtitles.models import SubtitleResult, VideoMeta
 from resources.lib.subtitles.services import ALL_SERVICES
 from resources.lib.subtitles.archive import extract_subtitle_from_archive, ArchiveEpisodeMismatchError
@@ -413,6 +413,18 @@ def _get_player_fps_and_duration():
         return 0.0, 0.0
 
 
+def _archive_declares_sequel_part(name: str) -> bool:
+    """Return True when an archive release title explicitly declares Part 2+/Cour 2+ (not Part 1)."""
+    if not name:
+        return False
+    for m in source_utils._RE_FILTER_PART.finditer(str(name)):
+        raw = (m.group(1) or m.group(3) or '').strip().lower()
+        norm = source_utils._PART_ROMAN_TO_NUM.get(raw, raw.lstrip('0') or '0')
+        if norm.isdigit() and int(norm) >= 2:
+            return True
+    return False
+
+
 def download_and_prepare_subtitle(
     result: SubtitleResult,
     meta: VideoMeta,
@@ -447,12 +459,28 @@ def download_and_prepare_subtitle(
             return None
 
         # Extract from archive if compressed (.zip / .gz) with strict episode matching
-        sub_content, inner_filename = extract_subtitle_from_archive(
-            raw_bytes,
-            filename=result.name,
-            episode_number=meta.episode,
-            season_number=meta.season,
-        )
+        try:
+            sub_content, inner_filename = extract_subtitle_from_archive(
+                raw_bytes,
+                filename=result.name,
+                episode_number=meta.episode,
+                season_number=meta.season,
+            )
+        except ArchiveEpisodeMismatchError:
+            local_ep = str(getattr(meta, 'local_episode', '') or '').strip()
+            if (
+                local_ep
+                and local_ep != str(meta.episode or '').strip()
+                and _archive_declares_sequel_part(result.name)
+            ):
+                sub_content, inner_filename = extract_subtitle_from_archive(
+                    raw_bytes,
+                    filename=result.name,
+                    episode_number=local_ep,
+                    season_number=meta.season,
+                )
+            else:
+                raise
 
         # Transcode encoding to UTF-8
         use_chardet = settings.get('subtitles.use_chardet', True)

@@ -341,6 +341,7 @@ def getInfo(release_title):
 @functools.lru_cache(maxsize=128)
 def _compile_cache_check_reg(episode_str):
     season = ''
+    ep2, ep3, ep4 = episode_str.zfill(2), episode_str.zfill(3), episode_str.zfill(4)
     reg_string = r'''(?ix)                              # Ignore case (i), and use verbose regex (x)
                  (?:                                    # non-grouping pattern
                    s|season                             # s or season
@@ -353,7 +354,11 @@ def _compile_cache_check_reg(episode_str):
                  (?<![\d])
                  ({}|{}|{})                             # episode num format: xx or xxx or xxxx
                  (?![\d])
-                 '''.format(season, episode_str.zfill(2), episode_str.zfill(3), episode_str.zfill(4))
+                 |
+                 ^\s*(?<![\d])
+                 ({}|{}|{})                             # leading episode number (e.g. '15 - Title.mkv')
+                 (?![\d])(?=\s*[-._])
+                 '''.format(season, ep2, ep3, ep4, ep2, ep3, ep4)
     return re.compile(reg_string)
 
 

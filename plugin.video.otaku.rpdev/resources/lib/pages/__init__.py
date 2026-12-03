@@ -573,7 +573,50 @@ class Sources(GetSources):
                 control.setInt(f'{prefix}.skipoutro.end', int(outro['end']))
 
     @staticmethod
+    def _dedup_cross_provider_torrents(torrent_list):
+        """Deduplicate identical (hash, debrid_provider) across torrent scrapers, preferring filename/seeders."""
+        if not torrent_list or len(torrent_list) <= 1:
+            return list(torrent_list) if torrent_list else []
+        by_key = {}
+        order = []
+        for item in torrent_list:
+            if not isinstance(item, dict):
+                continue
+            h = str(item.get('hash') or '').strip().lower()
+            if not h:
+                order.append(('__raw__', id(item), item))
+                continue
+            key = (h, str(item.get('debrid_provider') or '').strip().lower())
+            existing = by_key.get(key)
+            if existing is None:
+                by_key[key] = item
+                order.append(('__hash__', key, None))
+            else:
+                # Prefer copy carrying an explicit filename hint, then higher seeders, then per_episode_size
+                new_rank = (
+                    int(bool(item.get('filename'))),
+                    int(item.get('seeders') or 0),
+                    int(bool(item.get('per_episode_size'))),
+                )
+                old_rank = (
+                    int(bool(existing.get('filename'))),
+                    int(existing.get('seeders') or 0),
+                    int(bool(existing.get('per_episode_size'))),
+                )
+                if new_rank > old_rank:
+                    if existing.get('absolute_episode') and not item.get('absolute_episode'):
+                        item['absolute_episode'] = existing['absolute_episode']
+                    by_key[key] = item
+                elif item.get('absolute_episode') and not existing.get('absolute_episode'):
+                    existing['absolute_episode'] = item['absolute_episode']
+        out = []
+        for kind, key, raw_item in order:
+            out.append(raw_item if kind == '__raw__' else by_key[key])
+        return out
+
+    @staticmethod
     def sortSources(torrent_list, hoster_list, embed_list, cloud_files, local_files, media_type, duration, mal_id=None, show_title=None, aliases=None, season=None, part=None):
+        torrent_list = Sources._dedup_cross_provider_torrents(torrent_list)
         all_list = torrent_list + hoster_list + embed_list + cloud_files + local_files
         sortedList = [x for x in all_list if control.getInt('general.minResolution') <= x['quality'] <= control.getInt('general.maxResolution')]
         after_res_torrents = sum(1 for x in sortedList if 'torrent' in str(x.get('type', '')))
@@ -612,7 +655,11 @@ class Sources(GetSources):
                                     size_gb = num
                             except (ValueError, TypeError):
                                 size_gb = None
-            if size_gb is not None and media_type != 'movie' and source_utils.is_season_pack(item):
+            is_per_ep_size = bool(
+                item.get('per_episode_size')
+                or str(item.get('provider') or '').startswith(('Tio (', 'Torrentio'))
+            )
+            if size_gb is not None and media_type != 'movie' and not is_per_ep_size and source_utils.is_season_pack(item):
                 ep_range = source_utils.extract_episode_range(item.get('release_title') or '')
                 ep_count = max(1, ep_range[1] - ep_range[0] + 1) if ep_range else 12
                 size_gb = size_gb / ep_count
