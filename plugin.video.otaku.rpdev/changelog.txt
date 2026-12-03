@@ -1,3 +1,7 @@
+Changelog v6.12.7 (2026-12-03):
+- Bust Kodi Texture Cache for Episode Badge:
+  - Rename bookmark_intro_end.png to bookmark_episode.png and update BOOKMARK_BADGE_FILES['intro_end'] so Kodi Textures13.db loads the new EPISODE badge immediately without stale cache hits
+
 Changelog v6.12.6 (2026-12-03):
 - Episode Badge & Skip Stack Order:
   - Rename Kodi Intro-End bookmark badge thumbnail (bookmark_intro_end.png) to EPISODE (MAIN EPISODE)

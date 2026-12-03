@@ -21,7 +21,7 @@ BOOKMARK_TYPE_STANDARD = 0
 
 BOOKMARK_BADGE_FILES = {
     'intro_start': 'bookmark_intro_start.png',
-    'intro_end': 'bookmark_intro_end.png',
+    'intro_end': 'bookmark_episode.png',
     'outro_start': 'bookmark_outro_start.png',
     'outro_end': 'bookmark_outro_end.png',
     'recap_start': 'bookmark_recap.png',

@@ -1,7 +1,17 @@
 ========================
+[B]OTAKU RPDEV v6.12.7[/B]
+Bust Kodi Texture Cache for Episode Badge
+========================
+
+v6.12.7 Highlights:
+  * Rename bookmark_intro_end.png to bookmark_episode.png and update
+    BOOKMARK_BADGE_FILES['intro_end'] so Kodi Textures13.db loads the new
+    EPISODE badge immediately without stale cache hits
+
+--------------------------------
 [B]OTAKU RPDEV v6.12.6[/B]
 Episode Badge & Skip Stack Order
-========================
+--------------------------------
 
 v6.12.6 Highlights:
   * Rename Kodi Intro-End bookmark badge thumbnail (bookmark_intro_end.png)
